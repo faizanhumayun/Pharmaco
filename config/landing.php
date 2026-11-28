@@ -154,6 +154,7 @@ return [
                     'A company\'s rack audited each month, with a report of what went missing',
                     'Stock found short is booked as a loss, stock found over adds to stock value',
                     'Reorder levels produce a list of what to buy',
+                    'Count one product\'s shelf batch by batch from its own page, with the loss or gain at cost as you type',
                 ],
             ],
             'distributor' => [
@@ -162,6 +163,7 @@ return [
                     'Order forms sent as PDF',
                     'Deliveries received against them, with batch and expiry',
                     'Price lists imported from the company\'s own PDF',
+                    'A product bought from several suppliers shows the one with the best rate, and the others beside it',
                 ],
             ],
         ],
@@ -225,6 +227,44 @@ return [
         ],
     ],
 
+    /*
+     * Sections of their own, after the rows: each a heading and a few short
+     * facts. 'tone' => 'light' sets one on paper rather than ink, so two in a
+     * row do not run together.
+     */
+    'sections' => [
+        [
+            'id' => 'offline',
+            'tone' => 'light',
+            'label' => 'Running in the shop',
+            'title' => 'The counter keeps selling when the internet does not.',
+            'body' => 'A shop can run Pharmaco on its own computer. That computer holds the real books, and the owner reads an up-to-date copy of them from anywhere.',
+            'items' => [
+                ['title' => 'No internet at the counter', 'body' => 'Bills, deliveries and the day\'s closing all work on the shop\'s computer with no connection at all.'],
+                ['title' => 'A copy online every few minutes', 'body' => 'When the connection is there, the books are sent to the online copy every five minutes. While it is down they wait on the computer, which keeps them as a backup.'],
+                ['title' => 'Read from anywhere', 'body' => 'The online copy can be read but never changed, so two places can never post to the same books.'],
+                ['title' => 'Fixed without taking it away', 'body' => 'Support can pause a shop, put its books right online, and hand them straight back to the shop\'s computer.'],
+                ['title' => 'A lost computer is not lost books', 'body' => 'If the shop\'s computer is lost, stolen or broken, its books come back onto a new one from the online copy.'],
+                ['title' => 'Installs in one go', 'body' => 'One kit for Windows with everything inside it. Nothing to download while installing.'],
+            ],
+        ],
+        [
+            'id' => 'security',
+            'tone' => 'ink',
+            'label' => 'Privacy and security',
+            'title' => 'Your books are yours, and kept that way.',
+            'body' => 'What a business enters is seen by the people it lets in, and nobody else.',
+            'items' => [
+                ['title' => 'Each business sealed off', 'body' => 'Every record carries the business it belongs to, and every screen checks it three separate ways. One business never sees another\'s figures.'],
+                ['title' => 'Each person sees their part', 'body' => 'Owners and operators have different rights: operators enter the day, owners close it and see the standing of the business.'],
+                ['title' => 'One computer at a time', 'body' => 'Each person is signed in on one computer at a time. Signing in somewhere new signs the other one out.'],
+                ['title' => 'Every change on record', 'body' => 'Who did what, when, and on which named computer, kept with each change. Posted records cannot be edited or deleted.'],
+                ['title' => 'A code in front of the site', 'body' => 'An extra code can be asked for before anyone reaches the sign-in page.'],
+                ['title' => 'Sent over a secure connection', 'body' => 'A shop\'s books travel to the online copy over a secure connection, with a key of the shop\'s own.'],
+            ],
+        ],
+    ],
+
     // What both sides share. Facts about the books, not about either trade.
     'shared' => [
         'label' => 'Pharmacy or distributor',
@@ -238,7 +278,7 @@ return [
             ['title' => 'Bring your old POS across', 'body' => 'Products, suppliers and customers come over from the old POS database, and its history with them if wanted: every bill, delivery, refund and expense on its own date, each day closed.'],
             ['title' => 'Nothing to install', 'body' => 'Pharmaco runs in the browser.'],
             ['title' => 'Clear on any screen', 'body' => 'Strong colours make text, lines and colours easy to read on a dull or washed-out counter screen, set for each computer.'],
-            ['title' => 'Works without internet', 'body' => 'A shop can run on its own computer and keep selling offline. The owner reads an up-to-date copy online, and support can pause a shop to fix its books and hand them straight back. If the shop\'s computer is lost or stolen, its books come back from the online copy.'],
+            ['title' => 'Works without internet', 'body' => 'A shop can run on its own computer and keep selling offline, with a read-only copy online. See Running in the shop.'],
         ],
     ],
 

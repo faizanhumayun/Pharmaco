@@ -59,7 +59,11 @@
                                        class="font-medium text-gray-900 hover:text-emerald-700">{{ $business->name }}</a>
                                     <div class="text-xs text-gray-500">{{ $business->business_type->label() }} · {{ $business->currency }}</div>
                                     {{-- Lives on a shop's own computer; this is its read-only copy. --}}
-                                    @if ($business->isShopCopy())
+                                    {{-- TESTING: switched off while the product is being built. The
+                                         "Runs in the shop · read-only copy" badge, the maintenance
+                                         switch and "Cancel maintenance and reopen the shop" are hidden.
+                                         To bring them back, change `false &&` below back to nothing. --}}
+                                    @if (false && $business->isShopCopy())
                                         @php($shop = $business->shopMirror)
                                         @php($entry = $shop?->entry ?? 'shop')
                                         @if ($entry === 'office')
@@ -131,7 +135,9 @@
                                 </td>
                                 <td class="px-4 py-3 text-right sm:px-6">
                                     <div class="flex items-center justify-end gap-3">
-                                        @if ($business->acceptsTransactions())
+                                        {{-- TESTING: a shop copy can always be opened from here, so the
+                                             back office sees everything the business sees. --}}
+                                        @if ($business->acceptsTransactions() || $business->isShopCopy())
                                             <a href="{{ route('businesses.show', $business) }}"
                                                target="_blank" rel="opener"
                                                onclick="return openWorkspace(event, this, '{{ $business->slug }}')"

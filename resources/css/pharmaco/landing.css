@@ -58,5 +58,8 @@
 .ph-shared .text-label { color: var(--paper); }
 .ph-shared__grid { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-2); }
 .ph-shared__grid div { flex: 1 1 300px; min-width: 0; border-top: 1px solid rgb(var(--paper-rgb) / 0.3); padding-top: var(--space-2); display: flex; flex-direction: column; gap: var(--space-1); }
+.ph-shared--light { background: var(--paper); color: var(--ink); border-top: 1px solid var(--line); }
+.ph-shared--light .text-label { color: var(--ink); }
+.ph-shared--light .ph-shared__grid div { border-top-color: var(--line); }
 
 .ph-demo { padding-top: var(--space-4); padding-bottom: var(--space-4); }

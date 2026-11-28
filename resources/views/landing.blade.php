@@ -17,6 +17,7 @@
     $screens = config('landing.screens', []);
     $rows = config('landing.rows', []);
     $shared = config('landing.shared', []);
+    $sections = config('landing.sections', []);
     $demo = config('landing.demo', []);
     $pricing = config('landing.pricing', []);
     $footer = config('landing.footer', []);
@@ -48,6 +49,8 @@
             <nav class="ph-nav" aria-label="Main">
                 <a href="#pharmacies">For pharmacies</a>
                 <a href="#distributors">For distributors</a>
+                <a href="#offline">Offline shops</a>
+                <a href="#security">Security</a>
                 <a href="#shared">What both share</a>
                 @if ($pricing)
                     <a href="#pricing">Pricing</a>
@@ -157,6 +160,27 @@
         </div>
 
     </main>
+
+    {{-- Sections of their own: running in the shop, privacy and security. --}}
+    @foreach ($sections as $block)
+        <section class="ph-shared {{ ($block['tone'] ?? 'ink') === 'light' ? 'ph-shared--light' : '' }}" id="{{ $block['id'] }}">
+            <div class="ph-wrap">
+                <p class="text-label">{{ $block['label'] }}</p>
+                <h2 class="text-heading">{{ $block['title'] }}</h2>
+                @if (! empty($block['body']))
+                    <p>{{ $block['body'] }}</p>
+                @endif
+                <div class="ph-shared__grid">
+                    @foreach ($block['items'] as $item)
+                        <div>
+                            <h3 class="text-subheading">{{ $item['title'] }}</h3>
+                            <p>{{ $item['body'] }}</p>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        </section>
+    @endforeach
 
     <section class="ph-shared" id="shared">
         <div class="ph-wrap">

@@ -199,8 +199,7 @@ at most the last few minutes before the computer went offline are lost.
     leave BOTH EMPTY for now.
  4. Copy the books file to the new computer, for example to C:\books\.
  5. Open Command Prompt as administrator (see "Commands") and run:
-        cd /d C:\Pharmaco\app
-        C:\Pharmaco\runtime\php\php.exe artisan mirror:restore C:\books\books-<shop>-<date>.jsonl.gz
+        C:\Pharmaco\runtime\php\php.exe C:\Pharmaco\app\artisan mirror:restore C:\books\books-<shop>-<date>.jsonl.gz
     Answer "yes". It replaces everything in this computer's database
     with the file, and says how many rows it restored.
  6. Sign in with the built-in back-office login (Step 3). The restore

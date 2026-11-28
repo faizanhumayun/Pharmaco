@@ -134,8 +134,8 @@ MIRROR_PUSH_TOKEN={{ $issued['token'] }}</pre>
                     <ol class="list-decimal space-y-2 py-4 pl-9 pr-4 text-sm text-gray-700 sm:pr-6">
                         <li><span class="font-medium text-gray-900">Download books</span> beside the shop. The file holds its records as of the last snapshot shown here.</li>
                         <li>Run the installer on the new computer. For the address and token, use <span class="font-medium text-gray-900">Show token</span>: the same token works on the new computer.</li>
-                        <li>Copy the file to the new computer and restore it, from <span class="font-mono text-xs">C:\Pharmaco\app</span>:
-                            <span class="mt-1 block break-all rounded bg-gray-50 px-2 py-1 font-mono text-xs text-gray-900">C:\Pharmaco\runtime\php\php.exe artisan mirror:restore C:\path\to\books-….jsonl.gz</span>
+                        <li>Copy the file to the new computer, open Command Prompt as administrator and run (it works from any folder):
+                            <span class="mt-1 block break-all rounded bg-gray-50 px-2 py-1 font-mono text-xs text-gray-900">C:\Pharmaco\runtime\php\php.exe C:\Pharmaco\app\artisan mirror:restore C:\path\to\books-….jsonl.gz</span>
                         </li>
                         <li>Sign in with the new computer's own back-office login. The shop's people sign in as before.</li>
                     </ol>

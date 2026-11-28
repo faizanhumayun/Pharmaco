@@ -18,7 +18,14 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class IdentifyDevice
 {
+    /** The usual name. An installation may choose another (config/session.php, device_cookie). */
     public const COOKIE = 'pharmaco_device';
+
+    /** The name this installation's device cookie goes by. */
+    public static function cookieName(): string
+    {
+        return (string) (config('session.device_cookie') ?: self::COOKIE);
+    }
 
     public function __construct(private readonly CurrentDevice $current) {}
 
@@ -30,7 +37,7 @@ class IdentifyDevice
             return $next($request);
         }
 
-        $uuid = (string) $request->cookie(self::COOKIE);
+        $uuid = (string) $request->cookie(self::cookieName());
         $fresh = ! Str::isUuid($uuid);
 
         if ($fresh) {
@@ -61,7 +68,7 @@ class IdentifyDevice
 
         if ($fresh && method_exists($response, 'withCookie')) {
             // Five years: the device is the machine, not the sign-in.
-            $response->withCookie(cookie(self::COOKIE, $uuid, 60 * 24 * 365 * 5, '/', null, null, true, false, 'lax'));
+            $response->withCookie(cookie(self::cookieName(), $uuid, 60 * 24 * 365 * 5, '/', null, null, true, false, 'lax'));
         }
 
         return $response;

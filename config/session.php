@@ -133,6 +133,18 @@ return [
     ),
 
     /*
+    | The long-lived cookie that says which computer a browser is
+    | (IdentifyDevice). Browsers do not keep cookies apart by port, so two
+    | installations on one computer's localhost would otherwise give the same
+    | browser the same device in both sets of books, and the platform, which
+    | holds both shops' copies, refuses the second. Give a second
+    | installation its own name; leave it alone everywhere else, or every
+    | browser there becomes a new, unnamed device.
+    */
+
+    'device_cookie' => env('DEVICE_COOKIE', 'pharmaco_device'),
+
+    /*
     |--------------------------------------------------------------------------
     | Session Cookie Path
     |--------------------------------------------------------------------------

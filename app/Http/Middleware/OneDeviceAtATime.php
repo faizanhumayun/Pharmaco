@@ -32,7 +32,7 @@ class OneDeviceAtATime
             return $next($request);
         }
 
-        $here = (string) $request->cookie(IdentifyDevice::COOKIE);
+        $here = (string) $request->cookie(IdentifyDevice::cookieName());
         $theirs = $user->signin_device;
 
         // Signed in before this rule existed: wherever they are now is theirs.
@@ -72,12 +72,12 @@ class OneDeviceAtATime
      */
     public static function claim(Request $request, User $user): void
     {
-        $uuid = (string) $request->cookie(IdentifyDevice::COOKIE);
+        $uuid = (string) $request->cookie(IdentifyDevice::cookieName());
 
         if (! Str::isUuid($uuid)) {
             $uuid = (string) Str::uuid();
-            $request->cookies->set(IdentifyDevice::COOKIE, $uuid);
-            Cookie::queue(cookie(IdentifyDevice::COOKIE, $uuid, 60 * 24 * 365 * 5, '/', null, null, true, false, 'lax'));
+            $request->cookies->set(IdentifyDevice::cookieName(), $uuid);
+            Cookie::queue(cookie(IdentifyDevice::cookieName(), $uuid, 60 * 24 * 365 * 5, '/', null, null, true, false, 'lax'));
         }
 
         self::remember($user, $uuid);

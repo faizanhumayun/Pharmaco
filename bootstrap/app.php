@@ -48,7 +48,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // Which computer a signed-in request came from, so what is entered
         // can say where it was entered.
         $middleware->appendToGroup('web', IdentifyDevice::class);
-        $middleware->encryptCookies(except: [IdentifyDevice::COOKIE, \App\Support\MirrorHost::COOKIE]);
+        // The device cookie under its usual name and, if this installation chose
+        // another (DEVICE_COOKIE), under that one too.
+        $middleware->encryptCookies(except: array_values(array_filter([IdentifyDevice::COOKIE, env('DEVICE_COOKIE'), \App\Support\MirrorHost::COOKIE])));
 
         // The site-wide access gate. Does nothing unless it is switched on
         // (config/security-code.php, or Security code in the back office).

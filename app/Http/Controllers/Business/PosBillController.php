@@ -2,15 +2,16 @@
 
 namespace App\Http\Controllers\Business;
 
+use App\Domain\Ledger\BalanceService;
 use App\Domain\Market\Outstanding;
 use App\Domain\Pos\Actions\EditPosBill;
 use App\Domain\Pos\Actions\RecordPosReturn;
-use App\Domain\Stock\StockLedger;
+use App\Domain\Pos\Actions\SetBillPrintDetails;
+use App\Enums\ReceiptFormat;
 use App\Exceptions\LedgerException;
 use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\BusinessPaymentMethod;
-use App\Models\CompanyProduct;
 use App\Models\Pharmacy;
 use App\Models\PosBill;
 use App\Support\Money;
@@ -28,7 +29,7 @@ use Illuminate\View\View;
 class PosBillController extends Controller
 {
     /** The bill to read: what is on it and its history. Corrections are made at the till. */
-    public function edit(Business $business, PosBill $posBill, Outstanding $outstanding, \App\Domain\Ledger\BalanceService $balances): View
+    public function edit(Business $business, PosBill $posBill, Outstanding $outstanding, BalanceService $balances): View
     {
         $this->authorize('sellAtPos', $business);
 
@@ -65,12 +66,23 @@ class PosBillController extends Controller
         // The bill is drawn the way it prints: on this business's paper, as
         // the bill it was rung up as. A sheet is addressed to somebody and
         // says what their account stands at; a till slip is not.
+        // Shown the way it went out, unless the switch above it asks for
+        // another of the three: the A4 invoice, the net bill or the till slip.
         $format = $business->receiptFormat();
-        $net = \App\Enums\ReceiptFormat::NET_BILL_AVAILABLE && $posBill->as_net_bill;
+        $net = $business->offersNetBill() && $posBill->as_net_bill;
+
+        $show = (string) request()->query('show');
+
+        if ($show === 'net' && $business->offersNetBill()) {
+            [$format, $net] = [ReceiptFormat::A4, true];
+        } elseif ($asked = ReceiptFormat::tryFrom($show)) {
+            [$format, $net] = [$asked, false];
+        }
+
         $customer = null;
         $owed = null;
 
-        if (($format === \App\Enums\ReceiptFormat::A4 || $net) && $posBill->customer_name !== null) {
+        if ($posBill->customer_name !== null) {
             $customer = Pharmacy::forBusiness($business)->where('name', $posBill->customer_name)->with('account')->first();
 
             if ($customer?->account !== null) {
@@ -93,6 +105,26 @@ class PosBillController extends Controller
         ]);
     }
 
+    /**
+     * What the invoice prints besides the money: who booked the order and
+     * which batch each line went out of. Neither is a figure in the books, so
+     * they can be put right on a bill whose day is closed.
+     */
+    public function printDetails(Request $request, Business $business, PosBill $posBill, SetBillPrintDetails $action): RedirectResponse
+    {
+        $this->authorize('sellAtPos', $business);
+
+        $data = $request->validate([
+            'booker' => ['nullable', 'string', 'max:80'],
+            'batches' => ['nullable', 'array', 'max:200'],
+            'batches.*' => ['nullable', 'string', 'max:40'],
+        ]);
+
+        $action->handle($posBill, $data['booker'] ?? null, $data['batches'] ?? [], $request->user());
+
+        return back()->with('status', 'Invoice details saved.');
+    }
+
     public function update(Request $request, Business $business, PosBill $posBill, EditPosBill $action): RedirectResponse
     {
         $this->authorize('editPosBills', $business);
@@ -110,6 +142,7 @@ class PosBillController extends Controller
             'customer_name' => ['nullable', 'string', 'max:120'],
             'via' => ['nullable', 'integer'],
             'reason' => ['required', 'string', 'max:255'],
+            'booker' => ['nullable', 'string', 'max:80'],
         ], [
             'items.required' => 'A bill must have at least one item. To cancel a whole sale, record a return for all its items.',
             'reason.required' => 'Enter the reason for changing this bill.',
@@ -132,6 +165,12 @@ class PosBillController extends Controller
             );
         } catch (LedgerException $e) {
             throw ValidationException::withMessages(['items' => $e->getMessage()]);
+        }
+
+        // The booker comes from the till too; it is printed matter, not part
+        // of the correction itself.
+        if ($request->has('booker')) {
+            app(SetBillPrintDetails::class)->handle($bill, $data['booker'] ?? null, [], $request->user());
         }
 
         // Corrected at the till: back to the till, ready for the next customer.

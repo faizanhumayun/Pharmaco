@@ -13,7 +13,11 @@ schtasks /Delete /TN "Pharmaco Server" /F >nul 2>&1
 schtasks /Delete /TN "Pharmaco Scheduler" /F >nul 2>&1
 netsh advfirewall firewall delete rule name="Pharmaco" >nul 2>&1
 del "%PUBLIC%\Desktop\Pharmaco.url" >nul 2>&1
+del "%PUBLIC%\Desktop\Pharmaco.lnk" >nul 2>&1
+del "%PUBLIC%\Desktop\Pharmaco Till.lnk" >nul 2>&1
 del "%PUBLIC%\Desktop\Pharmaco Till (prints directly).lnk" >nul 2>&1
+rem The Start menu entries.
+rmdir /S /Q "%ProgramData%\Microsoft\Windows\Start Menu\Programs\Pharmaco" >nul 2>&1
 rem The "pharmaco" name for this computer, out of Windows' hosts file.
 powershell -NoProfile -Command "$h=\"$env:SystemRoot\System32\drivers\etc\hosts\"; (Get-Content $h) | Where-Object { $_ -notmatch '^\s*127\.0\.0\.1\s+pharmaco(\s|$)' } | Set-Content -Encoding ASCII $h" >nul 2>&1
 

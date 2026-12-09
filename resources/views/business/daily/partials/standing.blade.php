@@ -24,6 +24,7 @@
             ->plus($figures['cash_sales'])->plus($figures['collections'])
             ->minus($figures['purchases_paid'])->minus($figures['company_payments'])
             ->minus($figures['expenses'])
+            ->minus($figures['owner_drawing'] ?? \App\Support\Money::zero())
     )->minus($openingCashCorrection);
 
     /*
@@ -40,6 +41,7 @@
         ['− Paid for purchases', $figures['purchases_paid'], false],
         ['− Paid to companies (earlier bills)', $figures['company_payments'], false],
         ['− Expenses', $figures['expenses'], false],
+        ($figures['owner_drawing'] ?? null)?->isZero() === false ? ['− Taken out by the owner', $figures['owner_drawing'], false] : null,
         $otherCash->isZero() ? null : ['± Cash count difference and other corrections', $otherCash, false],
         ['Should be in the drawer today', $drawerCash, true],
     ]));

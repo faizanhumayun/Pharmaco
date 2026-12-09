@@ -41,7 +41,7 @@
             @endcan
         </div>
 
-        <x-filter-bar submit="Search" class="mb-4" :active="$search !== '' || $status !== 'all' || $sort !== 'name' || $from || $to"
+        <x-filter-bar submit="Search" class="mb-4" :active="$search !== '' || $status !== 'active' || $sort !== 'name' || $from || $to"
                       clear="{{ route('businesses.companies.index', array_filter([$business, 'owing' => $owing ? 1 : null])) }}">
             @if ($owing) <input type="hidden" name="owing" value="1"> @endif
             <div>
@@ -54,7 +54,7 @@
                 <x-input-label for="status" value="Status" />
                 <select id="status" name="status"
                         class="mt-1 block rounded-md border-gray-300 text-sm shadow-sm focus:border-emerald-600 focus:ring-emerald-600">
-                    @foreach (['all' => 'All', 'active' => 'Active only', 'inactive' => 'Inactive only'] as $value => $label)
+                    @foreach (['active' => 'Active only', 'inactive' => 'Inactive only', 'all' => 'All'] as $value => $label)
                         <option value="{{ $value }}" @selected($status === $value)>{{ $label }}</option>
                     @endforeach
                 </select>
@@ -141,7 +141,7 @@
                                 @foreach ([
                                     ['Company','left'], ['Invoices','right'],
                                     ['Purchased','right'], ['Paid','right'], ['Pending on invoices','right'],
-                                    ['Pending balance','right'], ['Stock value','right'], ['Last bill','left'], ['Price list','left'],
+                                    ['Pending balance','right'], ['Stock value','right'], ['Last bill','left'], ['','right'],
                                 ] as [$h, $align])
                                     <th class="whitespace-nowrap px-4 py-2 text-xs font-semibold uppercase tracking-wide text-gray-500 text-{{ $align }} {{ $loop->first ? 'sm:px-6' : '' }}">{{ $h }}</th>
                                 @endforeach
@@ -153,6 +153,9 @@
                                     <td class="px-4 py-2 sm:px-6">
                                         <a href="{{ route('businesses.companies.show', [$business, $company]) }}"
                                            class="font-semibold text-emerald-700 underline decoration-emerald-300 underline-offset-2 hover:text-emerald-900">{{ $company->name }}</a>
+                                        @unless ($company->is_active)
+                                            <span class="ml-1 rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-600 ring-1 ring-inset ring-gray-500/20">Inactive</span>
+                                        @endunless
                                         <span class="block font-mono text-xs text-gray-400">{{ $company->code }} · Account {{ $company->account?->code ?? '—' }}</span>
                                     </td>
                                     @php($bought = $purchases[$company->id])
@@ -184,14 +187,27 @@
                                         @endif
                                     </td>
                                     <td class="whitespace-nowrap px-4 py-2 text-xs text-gray-500">{{ $bought['last'] ?? '—' }}</td>
-                                    <td class="whitespace-nowrap px-4 py-2 text-sm">
-                                        @can('importProducts', $business)
-                                            <a href="{{ route('businesses.companies.imports.create', [$business, $company]) }}"
-                                               class="font-medium text-emerald-700 hover:text-emerald-800">Import</a>
-                                            <span class="px-1 text-gray-300">·</span>
-                                        @endcan
-                                        <a href="{{ route('businesses.products.index', ['business' => $business, 'company' => $company->id]) }}"
-                                           class="text-gray-500 hover:text-gray-700">Products</a>
+                                    {{-- What can be done with the company, behind three dots.
+                                         Inactive removes nothing: its ledger, bills, products and
+                                         stock are kept, and it can be made active again. --}}
+                                    <td class="whitespace-nowrap px-4 py-2 text-right">
+                                        <x-actions-menu label="Actions for {{ $company->name }}">
+                                            @can('importProducts', $business)
+                                                <a href="{{ route('businesses.companies.imports.create', [$business, $company]) }}" role="menuitem"
+                                                   class="block px-3 py-2 text-sm text-gray-800 hover:bg-gray-50">Import price list</a>
+                                            @endcan
+                                            <a href="{{ route('businesses.products.index', ['business' => $business, 'company' => $company->id]) }}" role="menuitem"
+                                               class="block px-3 py-2 text-sm text-gray-800 hover:bg-gray-50">Products</a>
+                                            <form method="POST" action="{{ route('businesses.companies.active', [$business, $company]) }}" class="border-t border-gray-100">
+                                                @csrf
+                                                <input type="hidden" name="active" value="{{ $company->is_active ? 0 : 1 }}">
+                                                <button type="submit" role="menuitem"
+                                                        title="{{ $company->is_active ? 'Stop offering it for new deliveries, new products and the audit round. Nothing is removed.' : 'Offer it again for new deliveries, products and audits.' }}"
+                                                        class="block w-full px-3 py-2 text-left text-sm hover:bg-gray-50 {{ $company->is_active ? 'text-red-700' : 'text-emerald-700' }}">
+                                                    {{ $company->is_active ? 'Mark as inactive' : 'Mark as active' }}
+                                                </button>
+                                            </form>
+                                        </x-actions-menu>
                                     </td>
                                 </tr>
                             @empty

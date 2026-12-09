@@ -34,6 +34,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $backoffice ? 'Back office sign in' : 'Sign in' }} — {{ $name }}</title>
     @include('partials.pharmaco-fonts')
+    @include('partials.app-icons')
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="pharmaco">
@@ -41,7 +42,7 @@
     <div class="ph-login">
 
         <main class="ph-login__form">
-            <a class="ph-wordmark" href="{{ route('home') }}">{{ $name }}</a>
+            <a class="ph-wordmark" href="{{ route('home') }}"><x-logo-mark class="ph-wordmark__mark" />{{ $name }}</a>
 
             <div class="ph-login__body">
                 <div class="ph-login__intro">

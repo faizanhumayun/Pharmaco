@@ -17,7 +17,7 @@ class DailyClosing extends Model
         'opening_stock', 'opening_cash', 'opening_receivable', 'opening_payable',
         'purchases', 'purchases_paid', 'purchases_on_account',
         'sales', 'cogs', 'gross_profit', 'expenses', 'net_profit', 'stock_variance',
-        'collections', 'company_payments', 'credit_sales', 'cash_sales',
+        'collections', 'company_payments', 'owner_drawing', 'credit_sales', 'cash_sales',
         'closing_stock', 'closing_cash', 'closing_receivable', 'closing_payable',
         'receivable_delta', 'payable_delta', 'net_position',
     ];

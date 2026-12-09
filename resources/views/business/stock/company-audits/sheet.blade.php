@@ -7,15 +7,21 @@
     is lost if the counter stops halfway, and the totals at the top follow.
     The records each line is checked against are read at the moment it is
     saved, so the till can stay open throughout.
+
+    Counted in focus: no top bar, the audit's own band is the heading and
+    stays in view (Continue later is the way out), and the sections down the
+    side start folded to a narrow strip, so the sheet has the width.
 --}}
-<x-workspace-layout :business="$business">
-    <div class="w-full px-4 py-5 sm:px-6 lg:px-8"
+<x-workspace-layout :business="$business" focus>
+    <div class="w-full px-4 pb-5 sm:px-6 lg:px-8"
          x-data="auditSheet({ rows: @js($rows), totals: @js($totals), byBatch: @js($audit->by_batch), canEditProducts: @js($canEditProducts), sellsLoose: @js($business->sellsLoose()), forms: @js($forms), catalogue: @js($catalogue), addUrl: @js($addUrl), companyId: @js($audit->company_id) })"
-         x-on:product-added.window="if (Number($event.detail.company_id) === companyId) addProduct($event.detail.id)"
+         x-on:product-added.window="if (newFromSheet || Number($event.detail.company_id) === companyId) { newFromSheet = false; addProduct($event.detail.id) }"
          x-on:keydown.window="onKey($event)">
+        {{-- The heading, kept at the top of the window as the sheet scrolls. --}}
+        <div class="sticky top-0 z-30 -mx-4 mb-4 bg-app px-4 pt-3 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
         <x-flash :keys="['audit']" />
 
-        <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-gray-200 px-4 py-2.5 ring-1 ring-gray-300">
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-gray-200 px-4 py-2.5 shadow-sm ring-1 ring-gray-300">
             <div class="min-w-0">
                 <x-back-link :href="route('businesses.company-audits.index', $business)" label="Company stock audit" />
                 <div class="flex flex-wrap items-center gap-2">
@@ -40,17 +46,49 @@
                 </form>
             </div>
         </div>
+        </div>
 
         {{-- Laid out as Settings and the Daily Log: the sections down the side,
              one shown at a time. Counted products move out of To count into Done. --}}
         <div class="flex flex-wrap items-start gap-6">
-            <div class="flex w-full flex-col gap-3 lg:w-60 lg:shrink-0">
+            {{-- The sections down the side. Folded to a narrow strip; the pointer
+                 on it opens them over the sheet (peek) and they fold again when it
+                 leaves, so the table never shifts. A click keeps them open, beside
+                 the sheet, until Hide. --}}
+            <div class="relative w-full lg:sticky lg:top-24 lg:shrink-0"
+                 :class="sideOpen ? 'lg:w-60' : 'lg:w-12'"
+                 x-on:mouseenter="sidePeek = true" x-on:mouseleave="sidePeek = false">
+            <button type="button" x-show="! sideOpen" x-on:click="sideOpen = true; sidePeek = false"
+                    title="Keep the sections open" aria-label="Show the sections" :aria-expanded="sideOpen || sidePeek"
+                    class="group flex w-full cursor-pointer items-center gap-3 rounded-lg border border-line bg-white p-2 text-left transition hover:border-emerald-600 hover:bg-emerald-50 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-emerald-600 lg:w-12 lg:flex-col">
+                <span class="rounded-md p-1.5 text-gray-600 transition group-hover:translate-x-0.5 group-hover:bg-emerald-100 group-hover:text-emerald-800">
+                    <svg class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clip-rule="evenodd" /></svg>
+                </span>
+                <span class="text-xs font-semibold text-emerald-800 lg:[writing-mode:vertical-rl]" x-text="tabs().find(t => t.key === show)?.label"></span>
+                <span class="font-mono text-xs tabular-nums text-gray-600 group-hover:text-emerald-900 lg:[writing-mode:vertical-rl]" x-text="`${totals.counted} / ${totals.products}`"></span>
+            </button>
+
+            <div x-show="sideOpen || sidePeek" x-cloak
+                 x-transition:enter="transition ease-out duration-150" x-transition:enter-start="opacity-0 -translate-x-2" x-transition:enter-end="opacity-100 translate-x-0"
+                 class="flex w-full flex-col gap-3"
+                 :class="sideOpen ? 'lg:w-60' : 'mt-2 lg:absolute lg:left-0 lg:top-0 lg:z-40 lg:mt-0 lg:w-60 lg:rounded-lg lg:bg-app lg:p-1 lg:shadow-xl lg:ring-1 lg:ring-gray-300'">
+                {{-- Open by a click: Hide folds it. Peeking: Keep open pins it. --}}
+                <button type="button" x-show="sideOpen" x-on:click="sideOpen = false; sidePeek = false" aria-expanded="true"
+                        class="inline-flex items-center gap-1.5 self-start rounded-md px-2 py-1 text-sm text-gray-600 hover:bg-gray-100 hover:text-gray-900">
+                    <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12.79 5.23a.75.75 0 01-.02 1.06L8.832 10l3.938 3.71a.75.75 0 11-1.04 1.08l-4.5-4.25a.75.75 0 010-1.08l4.5-4.25a.75.75 0 011.06.02z" clip-rule="evenodd" /></svg>
+                    Hide
+                </button>
+                <button type="button" x-show="! sideOpen" x-on:click="sideOpen = true; sidePeek = false"
+                        class="inline-flex items-center gap-1.5 self-start rounded-md px-2 py-1 text-sm text-gray-600 hover:bg-gray-100 hover:text-gray-900">
+                    <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clip-rule="evenodd" /></svg>
+                    Keep open
+                </button>
                 <nav aria-label="Products on the sheet"
                      class="flex flex-col gap-0.5 rounded-lg border border-line bg-white p-2">
                     <template x-for="t in tabs()" :key="t.key">
-                        <a href="#" x-on:click.prevent="show = t.key" :aria-current="show === t.key ? 'page' : null"
-                           class="flex items-center justify-between gap-3 rounded-md px-3 py-2 text-sm"
-                           :class="show === t.key ? 'bg-emerald-50 font-semibold text-emerald-800' : 'text-gray-700 hover:bg-gray-50'">
+                        <a href="#" x-on:click.prevent="show = t.key; sidePeek = false" :aria-current="show === t.key ? 'page' : null"
+                           class="flex items-center justify-between gap-3 rounded-md px-3 py-2 text-sm transition"
+                           :class="show === t.key ? 'bg-emerald-50 font-semibold text-emerald-800 hover:bg-emerald-100' : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'">
                             <span x-text="t.label"></span>
                             <span class="rounded-full px-2 py-0.5 text-xs tabular-nums"
                                   :class="show === t.key ? 'bg-emerald-100 text-emerald-800' : (t.key === 'diff' && t.count > 0 ? 'bg-red-50 text-red-700' : 'bg-gray-100 text-gray-600')"
@@ -68,6 +106,7 @@
                     <div class="mt-1.5 h-1.5 rounded-full bg-gray-100"><div class="h-1.5 rounded-full bg-emerald-700" :style="`width: ${totals.products ? Math.round(totals.counted / totals.products * 100) : 0}%`"></div></div>
                     <p class="mt-2 text-xs text-gray-500">↑ ↓ to move · Enter to count the line · Esc to close</p>
                 </div>
+            </div>
             </div>
 
             <div class="min-w-0 flex-1">
@@ -154,14 +193,14 @@
                     <div class="flex flex-wrap items-center gap-3">
                         <label for="add-find" class="text-sm font-medium text-gray-700">Product found on the rack</label>
                         <input id="add-find" type="search" x-ref="addFind" x-model="addQuery" autocomplete="off"
-                               placeholder="Name or code of a {{ $audit->company->name }} product"
+                               placeholder="Name or code of any product, of any company"
                                x-on:keydown.arrow-down.prevent="addCursor = Math.min(addCursor + 1, addMatches().length - 1)"
                                x-on:keydown.arrow-up.prevent="addCursor = Math.max(addCursor - 1, 0)"
                                x-on:keydown.enter.prevent="addMatches()[addCursor] && addProduct(addMatches()[addCursor].id)"
                                class="min-w-[16rem] flex-1 rounded-md border-gray-300 py-1.5 text-sm shadow-sm focus:border-emerald-600 focus:ring-emerald-600">
                         {{-- Not in the catalogue at all: made here, and it lands on this sheet. --}}
                         <button type="button" title="Not in the catalogue? It goes onto this sheet once it is added."
-                                x-on:click="$dispatch('add-product', { company_id: companyId, name: addQuery.trim() })"
+                                x-on:click="newFromSheet = true; $dispatch('add-product', { company_id: companyId, name: addQuery.trim() })"
                                 class="rounded-md border border-emerald-700 bg-white px-3 py-1.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-50">+ Add a new product</button>
                         <button type="button" x-on:click="adding = false" class="text-sm text-gray-500 hover:text-gray-800">Close</button>
                     </div>
@@ -175,6 +214,8 @@
                                         <span class="font-medium" x-text="p.name"></span>
                                         <span class="ml-1 font-mono text-xs text-gray-500" x-show="p.code" x-text="p.code"></span>
                                         <span class="ml-1 text-xs text-gray-400" x-show="! p.active">inactive</span>
+                                        <span class="ml-1 rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-600/20"
+                                              x-show="p.company" x-text="`Listed under ${p.company}`"></span>
                                     </span>
                                     <span class="text-xs text-gray-500">0 in records · add and count</span>
                                 </button>
@@ -182,7 +223,7 @@
                         </template>
                     </ul>
                     <p class="mt-2 text-sm text-gray-500" x-show="addQuery.trim() !== '' && addMatches().length === 0">
-                        No {{ $audit->company->name }} product matches “<span x-text="addQuery"></span>”.
+                        No product of any company matches “<span x-text="addQuery"></span>”. If it is not in the catalogue, add it as a new product.
                     </p>
                     <p class="mt-1 text-xs text-red-700" x-show="addError" x-text="addError"></p>
                 </div>
@@ -212,6 +253,9 @@
                                         :class="i === cursor ? 'border-emerald-700 font-semibold text-emerald-800' : 'border-transparent'"></td>
                                     <td class="min-w-[15rem] px-3 py-2.5">
                                         <span class="font-medium text-gray-900" x-text="row.name"></span>
+                                        <span class="ml-1 rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-600/20"
+                                              x-show="row.company" x-cloak x-text="`Listed under ${row.company}`"
+                                              title="Found on this rack, but its product is listed under another company. It is counted here and stays listed there."></span>
                                         <span class="block text-xs text-gray-500">
                                             <span x-show="! noPack(row.pack_raw)" x-text="row.pack"></span>
                                             <span x-show="noPack(row.pack_raw)" class="font-semibold text-amber-700" title="No pack size: enter it in Different">Pack 0</span>
@@ -456,6 +500,13 @@
                     addUrl,
                     companyId,
                     adding: false,
+                    // The sections down the side: folded until asked for.
+                    sideOpen: false,
+                    // Open for as long as the pointer is on the folded strip.
+                    sidePeek: false,
+                    // A new product made from this sheet's own button lands on
+                    // the sheet whichever company it was put under.
+                    newFromSheet: false,
                     addQuery: '',
                     addCursor: 0,
                     addError: null,

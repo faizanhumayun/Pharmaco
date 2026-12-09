@@ -6,8 +6,10 @@ use App\Casts\MoneyCast;
 use App\Domain\Products\ProductLabel;
 use App\Enums\DosageForm;
 use App\Enums\PackType;
+use App\Http\Controllers\Business\ProductController;
 use App\Support\Concerns\BelongsToBusiness;
 use App\Support\Money;
+use App\Support\PackSize;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -93,7 +95,7 @@ class CompanyProduct extends Model
             $setByHand = $product->exists && $product->isDirty('units_per_pack');
 
             if ($packChanged && ! $setByHand && (int) ($product->units_per_pack ?? 1) <= 1) {
-                $product->units_per_pack = \App\Support\PackSize::pieces($product->pack_size);
+                $product->units_per_pack = PackSize::pieces($product->pack_size);
             }
         });
     }
@@ -142,6 +144,21 @@ class CompanyProduct extends Model
     public function label(): string
     {
         return ProductLabel::make($this->brand_name, $this->strength, $this->dosage_form);
+    }
+
+    /**
+     * The generic name as a bill prints it, with the product's strength:
+     * "Amoxicillin 250mg". Null when the product has none.
+     */
+    public function genericLabel(): ?string
+    {
+        if (blank($this->generic_name)) {
+            return null;
+        }
+
+        [$name, $strength] = ProductController::splitStrength($this->generic_name, $this->strength, $this->brand_name);
+
+        return trim($name.' '.$strength);
     }
 
     /** Whether a pack of this can be opened and sold piece by piece. */

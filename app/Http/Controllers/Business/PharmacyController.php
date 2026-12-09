@@ -5,16 +5,20 @@ namespace App\Http\Controllers\Business;
 use App\Domain\Ledger\BalanceService;
 use App\Domain\Market\Outstanding;
 use App\Domain\Pharmacies\Actions\CreatePharmacy;
+use App\Domain\Pharmacies\Actions\UpdatePharmacy;
 use App\Enums\AccountCode;
 use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\LedgerEntry;
 use App\Models\Pharmacy;
+use App\Models\PosBill;
 use App\Support\Money;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Carbon;
 
 /**
  * The selling side of CompanyController, deliberately identical in shape.
@@ -36,10 +40,10 @@ class PharmacyController extends Controller
         $matching = Pharmacy::forBusiness($business)
             ->with('account')
             ->when($search !== '', fn ($q) => $q->where(fn ($w) => $w
-                ->where('name', 'like', '%' . $search . '%')
-                ->orWhere('phone', 'like', '%' . $search . '%')
-                ->orWhere('code', 'like', '%' . $search . '%')))
-            ->when($area !== '', fn ($q) => $q->where('area', 'like', '%' . $area . '%'))
+                ->where('name', 'like', '%'.$search.'%')
+                ->orWhere('phone', 'like', '%'.$search.'%')
+                ->orWhere('code', 'like', '%'.$search.'%')))
+            ->when($area !== '', fn ($q) => $q->where('area', 'like', '%'.$area.'%'))
             ->orderBy('name')
             ->get();
 
@@ -66,7 +70,7 @@ class PharmacyController extends Controller
 
         $listed = $show === 'pending' ? $withPending : $matching;
         $page = max(1, (int) $request->query('page', 1));
-        $pharmacies = new \Illuminate\Pagination\LengthAwarePaginator(
+        $pharmacies = new LengthAwarePaginator(
             $listed->forPage($page, 50)->values(), $listed->count(), 50, $page,
             ['path' => $request->url(), 'query' => $request->query()],
         );
@@ -104,6 +108,8 @@ class PharmacyController extends Controller
             'contact' => ['nullable', 'string', 'max:120'],
             'phone' => ['nullable', 'string', 'max:40'],
             'area' => ['nullable', 'string', 'max:120'],
+            'address' => ['nullable', 'string', 'max:255'],
+            'drug_licence_no' => ['nullable', 'string', 'max:60'],
         ]);
 
         $pharmacy = $action->handle($business, $validated, $request->user());
@@ -121,6 +127,29 @@ class PharmacyController extends Controller
         }
 
         return back()->with('status', "{$pharmacy->name} added with its own ledger ({$pharmacy->account->code}).");
+    }
+
+    /**
+     * A customer's own details: how to reach them and what prints under
+     * "Bill to". Not the name: bills and the ledger know them by it.
+     */
+    public function update(Request $request, Business $business, Pharmacy $pharmacy, UpdatePharmacy $action): RedirectResponse
+    {
+        $this->authorize('configure', $business);
+
+        $validated = $request->validate([
+            'code' => ['nullable', 'string', 'max:40'],
+            'credit_days' => ['nullable', 'integer', 'min:0', 'max:365'],
+            'contact' => ['nullable', 'string', 'max:120'],
+            'phone' => ['nullable', 'string', 'max:40'],
+            'area' => ['nullable', 'string', 'max:120'],
+            'address' => ['nullable', 'string', 'max:255'],
+            'drug_licence_no' => ['nullable', 'string', 'max:60'],
+        ]);
+
+        $action->handle($pharmacy, $validated, $request->user());
+
+        return back()->with('status', "{$pharmacy->name}'s details saved.");
     }
 
     public function show(
@@ -212,7 +241,7 @@ class PharmacyController extends Controller
 
         // Every bill of theirs, newest first, with what is still owing on
         // each — the same list the bill page shows beside one of them.
-        $bills = \App\Models\PosBill::forBusiness($business)
+        $bills = PosBill::forBusiness($business)
             ->where('pharmacy_id', $pharmacy->id)
             ->with('returns')
             ->withCount('lines')
@@ -273,9 +302,9 @@ class PharmacyController extends Controller
     /**
      * The movement inside the period that comes before the page being shown.
      *
-     * @param  \Illuminate\Pagination\LengthAwarePaginator|null  $entries
+     * @param  LengthAwarePaginator|null  $entries
      */
-    private function earlierInPeriod(Business $business, Pharmacy $pharmacy, \Illuminate\Support\Carbon $from, $entries, bool $showReversals = false): Money
+    private function earlierInPeriod(Business $business, Pharmacy $pharmacy, Carbon $from, $entries, bool $showReversals = false): Money
     {
         $first = collect($entries?->items() ?? [])->first();
 

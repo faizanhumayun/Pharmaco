@@ -4,7 +4,9 @@ namespace App\Models;
 
 use App\Casts\MoneyCast;
 use App\Support\Concerns\BelongsToBusiness;
+use App\Support\Concerns\RecordsDevice;
 use App\Support\Money;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -20,10 +22,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class PosBill extends Model
 {
     use BelongsToBusiness;
-    use \App\Support\Concerns\RecordsDevice;
+    use RecordsDevice;
 
     protected $fillable = [
-        'business_id', 'business_date', 'daily_entry_id', 'bill_no', 'daily_no', 'customer_name', 'pharmacy_id', 'business_payment_method_id',
+        'business_id', 'business_date', 'daily_entry_id', 'bill_no', 'daily_no', 'customer_name', 'booker', 'pharmacy_id', 'business_payment_method_id',
         'total', 'discount', 'received', 'cost', 'note', 'created_by',
         'as_net_bill', 'asked_for_print', 'asked_for_balance',
     ];
@@ -145,19 +147,19 @@ class PosBill extends Model
     public function reference(): string
     {
         if ($this->daily_no === null) {
-            return 'B-' . str_pad((string) $this->bill_no, 5, '0', STR_PAD_LEFT);
+            return 'B-'.str_pad((string) $this->bill_no, 5, '0', STR_PAD_LEFT);
         }
 
         return self::referenceFor($this->business_date, $this->daily_no);
     }
 
-    public static function referenceFor(\Carbon\CarbonInterface $date, int $dailyNo): string
+    public static function referenceFor(CarbonInterface $date, int $dailyNo): string
     {
-        return $date->format('dmy') . str_pad((string) $dailyNo, 4, '0', STR_PAD_LEFT);
+        return $date->format('dmy').str_pad((string) $dailyNo, 4, '0', STR_PAD_LEFT);
     }
 
     /** The next place in the day's count, starting from 1. */
-    public static function nextDailyNo(Business $business, \Carbon\CarbonInterface $date, bool $lock = false): int
+    public static function nextDailyNo(Business $business, CarbonInterface $date, bool $lock = false): int
     {
         $query = self::forBusiness($business)->whereDate('business_date', $date->toDateString());
 

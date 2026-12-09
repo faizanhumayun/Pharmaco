@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Business;
 
 use App\Domain\Reporting\HistoryQuery;
+use App\Domain\Reporting\MonthEndDraw;
 use App\Http\Controllers\Controller;
 use App\Models\Business;
 use Illuminate\Contracts\View\View;
@@ -25,7 +26,7 @@ class HistoryController extends Controller
 
     private const GRANULARITIES = ['day' => 'Daily', 'week' => 'Weekly', 'month' => 'Monthly'];
 
-    public function __invoke(Request $request, Business $business, HistoryQuery $history): View
+    public function __invoke(Request $request, Business $business, HistoryQuery $history, MonthEndDraw $draw): View
     {
         $this->authorize('viewReports', $business);
 
@@ -44,6 +45,9 @@ class HistoryController extends Controller
         $view = $request->string('view')->toString();
 
         return view('business.history', [
+            // A range inside one month is read as that month's end: what the
+            // owner can take out and still leave the business level.
+            'monthEnd' => $from->isSameMonth($to) ? $draw->for($business, $from, $to) : null,
             'business' => $business,
             'data' => $data,
             // The listing is the default; the charts are one click away.

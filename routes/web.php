@@ -1,13 +1,17 @@
 <?php
 
 use App\Http\Controllers\Admin\BusinessController;
+use App\Http\Controllers\Admin\BusinessImportController;
 use App\Http\Controllers\Admin\BusinessMemberController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\OpeningBalanceController;
+use App\Http\Controllers\Admin\PaymentMethodController;
+use App\Http\Controllers\Admin\ShopMirrorController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Business\AttentionController;
 use App\Http\Controllers\Business\AuditController;
 use App\Http\Controllers\Business\CollectionController;
+use App\Http\Controllers\Business\CompanyAuditController;
 use App\Http\Controllers\Business\CompanyController;
 use App\Http\Controllers\Business\DailyClosingController;
 use App\Http\Controllers\Business\DailyEntryController;
@@ -16,17 +20,24 @@ use App\Http\Controllers\Business\DirectDeliveryController;
 use App\Http\Controllers\Business\ExpenseCategoryController;
 use App\Http\Controllers\Business\ExpiringStockController;
 use App\Http\Controllers\Business\HistoryController;
-use App\Http\Controllers\Business\PosController;
-use App\Http\Controllers\Business\TeamController;
 use App\Http\Controllers\Business\LedgerController;
 use App\Http\Controllers\Business\OrderController;
 use App\Http\Controllers\Business\PharmacyController;
-use App\Http\Controllers\Business\SettingsController;
+use App\Http\Controllers\Business\PosBillController;
+use App\Http\Controllers\Business\PosController;
 use App\Http\Controllers\Business\PriceListImportController;
 use App\Http\Controllers\Business\ProductController;
+use App\Http\Controllers\Business\ReportController;
+use App\Http\Controllers\Business\SettingsController;
 use App\Http\Controllers\Business\StockVerificationController;
+use App\Http\Controllers\Business\TeamController;
+use App\Http\Controllers\DeviceController;
+use App\Http\Controllers\MirrorStatusController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SecurityCodeController;
+use App\Http\Controllers\ShopCopyController;
+use App\Models\Business;
+use App\Models\PosBill;
 use Illuminate\Support\Facades\Route;
 
 // The public landing page. Its feature list is config/landing.php — add a
@@ -35,8 +46,8 @@ Route::view('/', 'landing')->name('home');
 
 // A shop's read-only copy, opened under the platform's own address. Stepping
 // in shows the copy's own sign-in page; stepping out returns to the platform.
-Route::get('/copy/{slug}', [\App\Http\Controllers\ShopCopyController::class, 'enter'])->name('copy.enter');
-Route::get('/copy-leave', [\App\Http\Controllers\ShopCopyController::class, 'leave'])->name('copy.leave');
+Route::get('/copy/{slug}', [ShopCopyController::class, 'enter'])->name('copy.enter');
+Route::get('/copy-leave', [ShopCopyController::class, 'leave'])->name('copy.leave');
 
 // Security code gate entry (public; exempt from the gate itself). Throttled,
 // because a short code is otherwise there to be guessed.
@@ -52,12 +63,12 @@ Route::get('/dashboard', fn () => redirect(auth()->user()->homeRoute()))
 Route::middleware('auth')->group(function () {
     // A shop's own computer: is there internet, is the online copy up to
     // date, and send it now. Read by the indicator at the top of its screens.
-    Route::get('/mirror/status', [\App\Http\Controllers\MirrorStatusController::class, 'show'])->name('mirror.status');
-    Route::post('/mirror/sync', [\App\Http\Controllers\MirrorStatusController::class, 'sync'])
+    Route::get('/mirror/status', [MirrorStatusController::class, 'show'])->name('mirror.status');
+    Route::post('/mirror/sync', [MirrorStatusController::class, 'sync'])
         ->middleware('throttle:6,1')->name('mirror.sync');
 
     // Naming the computer in front of you.
-    Route::patch('/device', [\App\Http\Controllers\DeviceController::class, 'update'])->name('device.update');
+    Route::patch('/device', [DeviceController::class, 'update'])->name('device.update');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
@@ -110,7 +121,7 @@ Route::middleware(['auth', 'platform.admin'])
         // upload that has not been imported; it removes no business data.
         Route::prefix('businesses/{business}/import')
             ->name('businesses.import.')
-            ->controller(\App\Http\Controllers\Admin\BusinessImportController::class)
+            ->controller(BusinessImportController::class)
             ->group(function () {
                 Route::get('/', 'create')->name('create');
                 Route::post('/', 'store')->name('store');
@@ -125,15 +136,15 @@ Route::middleware(['auth', 'platform.admin'])
 
         // The wallets and banks any business may be paid through. No delete
         // route: a method that has taken money is switched off, never removed.
-        Route::get('payment-methods', [\App\Http\Controllers\Admin\PaymentMethodController::class, 'index'])->name('payment-methods.index');
-        Route::post('payment-methods', [\App\Http\Controllers\Admin\PaymentMethodController::class, 'store'])->name('payment-methods.store');
-        Route::patch('payment-methods/{paymentMethod}', [\App\Http\Controllers\Admin\PaymentMethodController::class, 'update'])->name('payment-methods.update');
+        Route::get('payment-methods', [PaymentMethodController::class, 'index'])->name('payment-methods.index');
+        Route::post('payment-methods', [PaymentMethodController::class, 'store'])->name('payment-methods.store');
+        Route::patch('payment-methods/{paymentMethod}', [PaymentMethodController::class, 'update'])->name('payment-methods.update');
 
         // The site's access gate: the switch, and the codes that open it. No
         // delete route: a code is switched off.
         Route::prefix('security-code')
             ->name('security-code.')
-            ->controller(\App\Http\Controllers\Admin\SecurityCodeController::class)
+            ->controller(App\Http\Controllers\Admin\SecurityCodeController::class)
             ->group(function () {
                 Route::get('/', 'index')->name('index');
                 Route::put('/', 'update')->name('update');
@@ -145,7 +156,7 @@ Route::middleware(['auth', 'platform.admin'])
         // here. Removing one stops serving its copy; it deletes no books.
         Route::prefix('shop-copies')
             ->name('shop-mirrors.')
-            ->controller(\App\Http\Controllers\Admin\ShopMirrorController::class)
+            ->controller(ShopMirrorController::class)
             ->group(function () {
                 Route::get('/', 'index')->name('index');
                 Route::post('/', 'store')->name('store');
@@ -188,8 +199,8 @@ Route::middleware(['auth', 'business'])
 
         // Sales, purchases, stock and returns, each as a table that can be
         // filtered by date and taken away as a spreadsheet.
-        Route::get('reports', [\App\Http\Controllers\Business\ReportController::class, 'index'])->name('reports.index');
-        Route::get('reports/{report}', [\App\Http\Controllers\Business\ReportController::class, 'show'])->name('reports.show');
+        Route::get('reports', [ReportController::class, 'index'])->name('reports.index');
+        Route::get('reports/{report}', [ReportController::class, 'show'])->name('reports.show');
 
         // The counter. A bill here writes itself onto the day's entry, so the
         // day stays the one financial document.
@@ -201,13 +212,14 @@ Route::middleware(['auth', 'business'])
         // edit and every return against it, for anyone who can sell.
         // The bill to read. Its old address ended in /edit, from when it was
         // corrected here; that still lands on the same page.
-        Route::get('pos/bills/{posBill}/view', [\App\Http\Controllers\Business\PosBillController::class, 'edit'])->name('pos.bills.edit');
-        Route::get('pos/bills/{posBill}/edit', fn (\App\Models\Business $business, \App\Models\PosBill $posBill) => redirect()->route('businesses.pos.bills.edit', [$business, $posBill]));
-        Route::put('pos/bills/{posBill}', [\App\Http\Controllers\Business\PosBillController::class, 'update'])->name('pos.bills.update');
+        Route::get('pos/bills/{posBill}/view', [PosBillController::class, 'edit'])->name('pos.bills.edit');
+        Route::get('pos/bills/{posBill}/edit', fn (Business $business, PosBill $posBill) => redirect()->route('businesses.pos.bills.edit', [$business, $posBill]));
+        Route::put('pos/bills/{posBill}', [PosBillController::class, 'update'])->name('pos.bills.update');
+        Route::put('pos/bills/{posBill}/print-details', [PosBillController::class, 'printDetails'])->name('pos.bills.print-details');
 
         // Goods brought back against a bill.
-        Route::get('pos/bills/{posBill}/return', [\App\Http\Controllers\Business\PosBillController::class, 'returnForm'])->name('pos.bills.return');
-        Route::post('pos/bills/{posBill}/return', [\App\Http\Controllers\Business\PosBillController::class, 'storeReturn'])->name('pos.bills.return.store');
+        Route::get('pos/bills/{posBill}/return', [PosBillController::class, 'returnForm'])->name('pos.bills.return');
+        Route::post('pos/bills/{posBill}/return', [PosBillController::class, 'storeReturn'])->name('pos.bills.return.store');
 
         // Who works here and the logins they use. The owner's page; {member}
         // resolves through Business::members(), so it is always someone in
@@ -227,6 +239,9 @@ Route::middleware(['auth', 'business'])
         Route::get('companies/{company}/bills/{purchaseLine}', [CompanyController::class, 'bill'])->name('companies.bill');
         // Money paid to a company against its pending balance.
         Route::post('companies/{company}/pay', [CompanyController::class, 'pay'])->name('companies.pay');
+        // Switched off (a company entered twice, or no longer bought from) or back on.
+        // Nothing is removed: it only stops being offered for new work.
+        Route::post('companies/{company}/active', [CompanyController::class, 'setActive'])->name('companies.active');
 
         /*
          * Price-list import. A company sends a PDF of its catalogue; it is read
@@ -280,6 +295,7 @@ Route::middleware(['auth', 'business'])
 
         // The catalogue itself — read-only, and derived wholly from those imports.
         Route::get('products', [ProductController::class, 'index'])->name('products.index');
+        Route::get('products/generic-names', [ProductController::class, 'genericNames'])->name('products.generic-names');
         Route::get('products/{product}', [ProductController::class, 'show'])->name('products.show');
         Route::get('products/{product}/edit', [ProductController::class, 'edit'])->name('products.edit');
         Route::put('products/{product}', [ProductController::class, 'update'])->name('products.update');
@@ -294,9 +310,8 @@ Route::middleware(['auth', 'business'])
         Route::put('settings', [SettingsController::class, 'update'])->name('settings.update');
         Route::put('settings/payment-methods', [SettingsController::class, 'paymentMethods'])->name('settings.payment-methods');
 
-
         // One company's rack counted in one go, each company once a month.
-        Route::prefix('stock/company-audits')->name('company-audits.')->controller(\App\Http\Controllers\Business\CompanyAuditController::class)->group(function () {
+        Route::prefix('stock/company-audits')->name('company-audits.')->controller(CompanyAuditController::class)->group(function () {
             Route::get('/', 'index')->name('index');
             Route::post('/', 'store')->name('store');
             Route::get('{companyAudit}', 'show')->name('show');
@@ -326,6 +341,7 @@ Route::middleware(['auth', 'business'])
         Route::get('pharmacies', [PharmacyController::class, 'index'])->name('pharmacies.index');
         Route::post('pharmacies', [PharmacyController::class, 'store'])->name('pharmacies.store');
         Route::get('pharmacies/{pharmacy}', [PharmacyController::class, 'show'])->name('pharmacies.show');
+        Route::put('pharmacies/{pharmacy}', [PharmacyController::class, 'update'])->name('pharmacies.update');
 
         Route::get('expenses', [ExpenseCategoryController::class, 'index'])->name('expenses.index');
         Route::post('expenses', [ExpenseCategoryController::class, 'store'])->name('expenses.store');

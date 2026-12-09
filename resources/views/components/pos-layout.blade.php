@@ -21,6 +21,7 @@
         @include('partials.pharmaco-fonts')
 
         @include('partials.theme-script')
+        @include('partials.app-icons')
         @vite(['resources/css/app.css', 'resources/js/app.js'])
 
         @stack('head')

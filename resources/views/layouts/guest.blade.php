@@ -12,14 +12,14 @@
 
         <!-- Scripts -->
         @include('partials.theme-script')
+        @include('partials.app-icons')
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
     <body class="font-sans text-gray-900 antialiased">
         <div class="min-h-screen flex flex-col sm:justify-center items-center pt-6 sm:pt-0 bg-app">
             <div>
                 <a href="/">
-                    {{-- There is no logo yet: the name, set in plain type. --}}
-                    <span class="font-display text-3xl font-semibold text-ink">{{ config('app.name', 'Pharmaco') }}</span>
+                    <span class="inline-flex items-center gap-3 font-display text-3xl font-semibold text-ink"><x-logo-mark class="h-10 w-10" />{{ config('app.name', 'Pharmaco') }}</span>
                 </a>
             </div>
 

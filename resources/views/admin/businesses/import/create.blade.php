@@ -129,6 +129,21 @@
                     percent: 0,
                     error: '',
 
+                    /* A v4 UUID naming this upload's pieces. crypto.randomUUID()
+                       exists only on https or localhost, and the shop computer
+                       is opened over the network at http://192.168…, so it is
+                       built from getRandomValues(), which works everywhere. */
+                    uploadId() {
+                        if (window.crypto && typeof crypto.randomUUID === 'function') {
+                            return crypto.randomUUID();
+                        }
+                        const b = crypto.getRandomValues(new Uint8Array(16));
+                        b[6] = (b[6] & 0x0f) | 0x40;
+                        b[8] = (b[8] & 0x3f) | 0x80;
+                        const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+                        return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+                    },
+
                     async send() {
                         const file = this.$refs.file.files[0];
                         if (! file || this.sending) return;
@@ -140,13 +155,14 @@
 
                         const size = 1024 * 1024;
                         const total = Math.max(1, Math.ceil(file.size / size));
-                        const upload = crypto.randomUUID();
 
                         this.sending = true;
                         this.error = '';
                         this.percent = 0;
 
                         try {
+                            const upload = this.uploadId();
+
                             for (let index = 0; index < total; index++) {
                                 const body = new FormData();
                                 body.append('upload', upload);

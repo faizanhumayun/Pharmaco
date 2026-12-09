@@ -1,7 +1,9 @@
 {{--
-    pharmacoScreen(): this computer's screen setting, 'standard' or 'strong'
-    (Strong colours, for a dull or washed-out display). Set from the device
-    chip; pharmacoScreen('strong') switches it, pharmacoScreen() reads it.
+    pharmacoScreen(): this computer's screen setting: 'standard', 'strong'
+    (Strong colours, for a dull or washed-out display) or 'contrast' (High
+    contrast, for an old screen that shows pale grey as white; Strong and
+    further). Set from the device chip; pharmacoScreen('strong') switches it,
+    pharmacoScreen() reads it.
 
     themeColor(): a colour from the theme file (resources/css/pharmaco/tokens.css)
     for code that cannot use a CSS class — the charts.
@@ -21,7 +23,11 @@
             mode = localStorage.getItem('pharmaco-screen') || 'standard';
         } catch (e) { mode = mode || 'standard'; }
 
-        document.documentElement.classList.toggle('screen-strong', mode === 'strong');
+        if (['standard', 'strong', 'contrast'].indexOf(mode) === -1) mode = 'standard';
+
+        // High contrast builds on Strong colours, so it carries both classes.
+        document.documentElement.classList.toggle('screen-strong', mode === 'strong' || mode === 'contrast');
+        document.documentElement.classList.toggle('screen-contrast', mode === 'contrast');
 
         return mode;
     };

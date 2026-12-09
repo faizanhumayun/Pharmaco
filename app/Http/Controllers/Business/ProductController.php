@@ -2,18 +2,35 @@
 
 namespace App\Http\Controllers\Business;
 
+use App\Domain\Ledger\BalanceService;
+use App\Domain\Products\Actions\UpdateProduct;
+use App\Domain\Stock\Actions\RecordStockCount;
 use App\Domain\Stock\Actions\RecordStockMovements;
+use App\Domain\Stock\Actions\ResolveStockCount;
+use App\Domain\Stock\ExpiryWatch;
 use App\Domain\Stock\StockLedger;
+use App\Domain\Stock\SupplierRates;
+use App\Enums\DosageForm;
+use App\Enums\PackType;
 use App\Enums\StockMovementType;
+use App\Exceptions\LedgerException;
 use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\Company;
 use App\Models\CompanyProduct;
+use App\Models\Order;
+use App\Models\StockCount;
+use App\Models\StockMovement;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use RuntimeException;
+use Spatie\Activitylog\Models\Activity;
 
 /**
  * The catalogue: what the business's companies sell and at what prices.
@@ -88,11 +105,81 @@ class ProductController extends Controller
             ],
             // For a product more than one supplier has delivered: the one
             // with the best rate, and how many others there are.
-            'suppliers' => app(\App\Domain\Stock\SupplierRates::class)->cheapestFirst($business, $products->getCollection()->modelKeys()),
+            'suppliers' => app(SupplierRates::class)->cheapestFirst($business, $products->getCollection()->modelKeys()),
         ]);
     }
 
-    public function show(Business $business, CompanyProduct $product, StockLedger $stock, \App\Domain\Stock\ExpiryWatch $watch): View
+    /**
+     * Generic names already in this business's catalogue, for the box that
+     * suggests one as it is typed, each with the strengths it is stocked in:
+     * "Amoxicillin · 250mg", "Amoxicillin · 500mg". Picking one fills the
+     * strength too. Those starting with what was typed come first.
+     */
+    public function genericNames(Request $request, Business $business): JsonResponse
+    {
+        $this->authorize('viewProducts', $business);
+
+        $typed = trim((string) $request->query('q'));
+
+        if (mb_strlen($typed) < 1) {
+            return response()->json([]);
+        }
+
+        $like = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $typed);
+
+        $rows = CompanyProduct::forBusiness($business)
+            ->whereNotNull('generic_name')
+            ->where('generic_name', 'like', '%'.$like.'%')
+            ->selectRaw('generic_name, strength, brand_name, COUNT(*) as products')
+            ->groupBy('generic_name', 'strength', 'brand_name')
+            ->limit(1500)
+            ->get();
+
+        $found = [];
+
+        foreach ($rows as $row) {
+            [$name, $strength] = self::splitStrength((string) $row->generic_name, $row->strength, $row->brand_name);
+            $key = mb_strtoupper($name).'|'.mb_strtoupper(str_replace(' ', '', (string) $strength));
+
+            $found[$key] ??= ['name' => $name, 'strength' => $strength, 'products' => 0];
+            $found[$key]['products'] += (int) $row->products;
+        }
+
+        $starts = fn (array $f) => str_starts_with(mb_strtolower($f['name']), mb_strtolower($typed)) ? 0 : 1;
+
+        usort($found, fn ($a, $b) => [$starts($a), mb_strtolower($a['name']), (float) $a['strength'], (string) $a['strength']]
+            <=> [$starts($b), mb_strtolower($b['name']), (float) $b['strength'], (string) $b['strength']]);
+
+        return response()->json(array_slice($found, 0, 15));
+    }
+
+    /**
+     * A generic name with its strength typed into it — "Amoxicillin 250 mg" —
+     * read as the name and the strength. A strength on the product wins; with
+     * none, the one written in the product's name ("AMOXIL 250MG") is used.
+     *
+     * @return array{0: string, 1: ?string}
+     */
+    public static function splitStrength(string $generic, ?string $strength, ?string $brand = null): array
+    {
+        $unit = '\d+(?:\.\d+)?\s*(?:mg|g|ml|mcg|µg|iu|%)(?:\s*\/\s*\d*(?:\.\d+)?\s*(?:mg|g|ml|mcg|iu)?)?';
+
+        $generic = trim(preg_replace('/\s+/', ' ', $generic) ?? $generic);
+        $strength = filled($strength) ? trim($strength) : null;
+
+        if (preg_match('/^(.*?)\s+('.$unit.')$/iu', $generic, $m) && $m[1] !== '') {
+            $generic = trim($m[1]);
+            $strength ??= strtolower(str_replace(' ', '', $m[2]));
+        }
+
+        if ($strength === null && filled($brand) && preg_match('/(?<![\d.])('.$unit.')(?![a-z])/iu', $brand, $m)) {
+            $strength = strtolower(str_replace(' ', '', $m[1]));
+        }
+
+        return [$generic, $strength];
+    }
+
+    public function show(Business $business, CompanyProduct $product, StockLedger $stock, ExpiryWatch $watch): View
     {
         $this->authorize('viewProducts', $business);
 
@@ -114,7 +201,7 @@ class ProductController extends Controller
                     'value' => $watch->valueAtCost($product, $batch),
                 ]),
             // Every change made to the product by hand, newest first.
-            'changes' => \Spatie\Activitylog\Models\Activity::query()
+            'changes' => Activity::query()
                 ->where('subject_type', $product->getMorphClass())
                 ->where('subject_id', $product->id)
                 ->where('event', 'product.updated')
@@ -130,7 +217,7 @@ class ProductController extends Controller
             // Each price with where it came from: the list (and its company),
             // or the delivery (and its supplier).
             'history' => $product->prices()->with(['import.company', 'source'])->get()
-                ->each(fn ($price) => $price->source instanceof \App\Models\Order ? $price->source->loadMissing('company') : null),
+                ->each(fn ($price) => $price->source instanceof Order ? $price->source->loadMissing('company') : null),
         ]);
     }
 
@@ -145,17 +232,17 @@ class ProductController extends Controller
      *
      * Cheapest first, so the best rate is the first thing read.
      *
-     * @return \Illuminate\Support\Collection<int, array<string, mixed>>
+     * @return Collection<int, array<string, mixed>>
      */
-    private function suppliersOf(Business $business, CompanyProduct $product): \Illuminate\Support\Collection
+    private function suppliersOf(Business $business, CompanyProduct $product): Collection
     {
         $seesAccounts = request()->user()->can('configure', $business);
-        $balances = app(\App\Domain\Ledger\BalanceService::class);
+        $balances = app(BalanceService::class);
 
-        $deliveries = \App\Models\StockMovement::forBusiness($business)
+        $deliveries = StockMovement::forBusiness($business)
             ->where('company_product_id', $product->id)
             ->where('type', StockMovementType::Delivery)
-            ->where('source_type', (new \App\Models\Order)->getMorphClass())
+            ->where('source_type', (new Order)->getMorphClass())
             ->with('source.company.account')
             ->orderBy('business_date')
             ->orderBy('id')
@@ -163,7 +250,7 @@ class ProductController extends Controller
             ->filter(fn ($movement) => $movement->source?->company !== null)
             ->groupBy(fn ($movement) => $movement->source->company_id);
 
-        $row = function (\App\Models\Company $company, $movements) use ($product, $business, $seesAccounts, $balances) {
+        $row = function (Company $company, $movements) use ($product, $business, $seesAccounts, $balances) {
             $last = $movements->last();
 
             return [
@@ -199,8 +286,8 @@ class ProductController extends Controller
         return view('business.products.edit', [
             'business' => $business,
             'product' => $product->load('company'),
-            'forms' => \App\Enums\DosageForm::cases(),
-            'packTypes' => \App\Enums\PackType::cases(),
+            'forms' => DosageForm::cases(),
+            'packTypes' => PackType::cases(),
         ]);
     }
 
@@ -208,7 +295,7 @@ class ProductController extends Controller
         Request $request,
         Business $business,
         CompanyProduct $product,
-        \App\Domain\Products\Actions\UpdateProduct $action,
+        UpdateProduct $action,
     ): RedirectResponse {
         $this->authorize('editProducts', $business);
 
@@ -243,7 +330,7 @@ class ProductController extends Controller
 
         try {
             $action->handle($product, $data, $request->user());
-        } catch (\App\Exceptions\LedgerException $e) {
+        } catch (LedgerException $e) {
             return back()->withInput()->withErrors(['brand_name' => $e->getMessage()]);
         }
 
@@ -282,25 +369,25 @@ class ProductController extends Controller
 
         $adding = (int) $validated['packs'] > 0;
         $expiresOn = $adding && ! empty($validated['expires_on'])
-            ? \Illuminate\Support\Carbon::createFromFormat('!Y-m', $validated['expires_on'])->endOfMonth()->toDateString()
+            ? Carbon::createFromFormat('!Y-m', $validated['expires_on'])->endOfMonth()->toDateString()
             : null;
         $batchNo = $adding ? (trim((string) ($validated['batch_no'] ?? '')) ?: null) : null;
 
         try {
-            \Illuminate\Support\Facades\DB::transaction(function () use ($movements, $business, $product, $validated, $request, $expiresOn, $batchNo) {
-            $movements->adjust(
-                $business,
-                $product,
-                (int) $validated['packs'],
-                StockMovementType::from($validated['type']),
-                $validated['note'] ?? null,
-                $request->user(),
-                expiresOn: $expiresOn,
-                batchNo: $batchNo,
-            );
+            DB::transaction(function () use ($movements, $business, $product, $validated, $request, $expiresOn, $batchNo) {
+                $movements->adjust(
+                    $business,
+                    $product,
+                    (int) $validated['packs'],
+                    StockMovementType::from($validated['type']),
+                    $validated['note'] ?? null,
+                    $request->user(),
+                    expiresOn: $expiresOn,
+                    batchNo: $batchNo,
+                );
 
-            // Stock cannot go below zero: you cannot take out more than is there.
-            app(StockLedger::class)->assertNotNegative($business, [$product->id]);
+                // Stock cannot go below zero: you cannot take out more than is there.
+                app(StockLedger::class)->assertNotNegative($business, [$product->id]);
             });
         } catch (RuntimeException $e) {
             return back()->withInput()->withErrors(['packs' => $e->getMessage()]);
@@ -325,8 +412,8 @@ class ProductController extends Controller
         Request $request,
         Business $business,
         CompanyProduct $product,
-        \App\Domain\Stock\Actions\RecordStockCount $counts,
-        \App\Domain\Stock\Actions\ResolveStockCount $resolve,
+        RecordStockCount $counts,
+        ResolveStockCount $resolve,
     ): RedirectResponse {
         $this->authorize('verifyStock', $business);
 
@@ -351,7 +438,7 @@ class ProductController extends Controller
         }
 
         try {
-            $count = \Illuminate\Support\Facades\DB::transaction(function () use ($counts, $resolve, $business, $product, $validated, $request) {
+            $count = DB::transaction(function () use ($counts, $resolve, $business, $product, $validated, $request) {
                 $count = $counts->handle($business, $product, null, $request->user(), $validated['note'], 0, $validated['batches']);
 
                 return $count->isOpen() ? $resolve->approve($count, $request->user(), $validated['note']) : $count;
@@ -362,7 +449,7 @@ class ProductController extends Controller
 
         $stock = app(StockLedger::class);
 
-        return back()->with('status', $count->status === \App\Models\StockCount::AGREED
+        return back()->with('status', $count->status === StockCount::AGREED
             ? 'The shelf matches the records. Nothing was changed.'
             : sprintf('Stock counted. It is now %s.', $product->stockLabel($stock->onHand($business, $product), $stock->looseOnHand($business, $product))));
     }

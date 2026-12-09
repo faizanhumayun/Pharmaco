@@ -21,8 +21,9 @@
                     <a href="{{ route('businesses.pos.index', [$business, 'edit' => $bill->id]) }}"
                        class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Edit bill</a>
                 @endif
-                <a href="{{ route('businesses.pos.receipt', [$business, $bill]) }}"
-                   class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">View / Print</a>
+                {{-- Prints what is on screen: the switch below decides which. --}}
+                <a href="{{ route('businesses.pos.receipt', [$business, $bill, 'format' => $format->value, 'net' => $net ? 1 : 0]) }}"
+                   class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Print {{ $net ? 'net bill' : $format->label() }}</a>
                 @can('returnAtPos', $business)
                     <a href="{{ route('businesses.pos.bills.return', [$business, $bill]) }}"
                        class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Return items</a>
@@ -44,6 +45,30 @@
             @if ($canEdit && $blocked !== null)
                 <div class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{{ $blocked }}</div>
             @endif
+
+            {{-- The same bill three ways. Only what is shown changes; the bill
+                 stays the one it was rung up as. --}}
+            @php($showing = $net ? 'net' : $format->value)
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="inline-flex rounded-md border border-line bg-white p-0.5" role="group" aria-label="Show as">
+                    @foreach (array_filter([
+                        'a4' => 'A4 invoice',
+                        'net' => $business->offersNetBill() ? 'Net bill (MRP less ' . \App\Enums\ReceiptFormat::TRADE_DISCOUNT_PERCENT . '%)' : null,
+                        'thermal' => '80mm slip',
+                    ]) as $value => $label)
+                        <a href="{{ route('businesses.pos.bills.edit', [$business, $bill, 'show' => $value]) }}"
+                           aria-current="{{ $showing === $value ? 'true' : 'false' }}"
+                           @class(['rounded px-3 py-1.5 text-sm font-medium',
+                                   'bg-gray-900 text-white' => $showing === $value,
+                                   'text-gray-700 hover:bg-gray-100' => $showing !== $value])>{{ $label }}</a>
+                    @endforeach
+                </div>
+                <p class="text-sm text-gray-500">
+                    @if ($net) Same sale, quoted at MRP less the trade discount.
+                    @elseif ($format === \App\Enums\ReceiptFormat::A4) {{ $business->sellsAtMrp() ? 'At MRP, as the customer files it.' : 'At trade price, as the pharmacy files it.' }}
+                    @else The counter slip. @endif
+                </p>
+            </div>
 
             <div class="overflow-x-auto rounded-lg border border-gray-200 bg-gray-50 p-4 sm:p-6">
                 @include('business.pos.slips.' . ($net ? 'net' : $format->value))

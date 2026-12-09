@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pharmaco intro video</title>
+<!--
+  The Pharmaco intro video, as one page.
+
+  Open it in a browser to watch it play (Space pauses, arrows step).
+  render.mjs draws it frame by frame into out/pharmaco-intro.mp4.
+
+  Everything that is said is in SCRIPT below; the colours and fonts are the
+  application's own (resources/css/pharmaco/tokens.css). The four screens are
+  the landing page's (public/images/landing), the business's name changed.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: rgb(251 249 245);
+    --surface: rgb(255 255 255);
+    --ink: rgb(22 31 43);
+    --muted: rgb(82 95 114);
+    --line: rgb(206 214 226);
+    --green: rgb(11 110 99);
+    --green-tint: rgb(223 240 235);
+    --alert: rgb(179 38 30);
+    --alert-tint: rgb(251 236 235);
+    --amber: rgb(161 98 7);
+    --amber-tint: rgb(254 247 220);
+    --display: Newsreader, Georgia, serif;
+    --sans: "IBM Plex Sans", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--paper); }
+  body { font-family: var(--sans); color: var(--ink); -webkit-font-smoothing: antialiased; }
+
+  #stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: var(--paper); }
+  .scene { position: absolute; inset: 0; opacity: 0; }
+  .center { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+
+  .display { font-family: var(--display); font-weight: 600; letter-spacing: -0.01em; }
+  .mono { font-family: var(--mono); }
+  .label { font-size: 22px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--green); }
+
+  .rx { display: inline-flex; align-items: center; justify-content: center; border-radius: 22%; background: var(--green); color: #fff; font-weight: 700; }
+
+  .card { background: var(--surface); border: 2px solid var(--line); border-radius: 16px; box-shadow: 0 30px 60px -30px rgb(22 31 43 / 0.25); }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 22px 34px; border-top: 1px solid var(--line); font-size: 30px; }
+  .row:first-of-type { border-top: 0; }
+  .row .mono { font-size: 32px; }
+
+  .chip { display: inline-block; border-radius: 999px; padding: 6px 18px; font-size: 22px; font-weight: 600; }
+
+  /* Benefits: words on the left, a working sample on the right. */
+  .benefit { display: grid; grid-template-columns: 820px 860px; gap: 80px; align-items: center; padding: 0 80px; height: 100%; }
+  .benefit h2 { font-size: 76px; line-height: 1.06; margin: 22px 0 30px; }
+  .benefit p { font-size: 34px; line-height: 1.45; color: var(--muted); }
+  .num { font-family: var(--mono); font-size: 22px; color: var(--muted); margin-left: 14px; letter-spacing: 0.05em; }
+
+  /* Screens in a window frame. */
+  .frame { position: absolute; left: 160px; top: 120px; width: 1600px; border-radius: 18px; overflow: hidden; background: var(--surface); border: 2px solid var(--line); box-shadow: 0 50px 90px -40px rgb(22 31 43 / 0.45); }
+  .frame .bar { height: 44px; background: rgb(243 245 248); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; padding: 0 18px; }
+  .frame .bar i { width: 14px; height: 14px; border-radius: 50%; background: rgb(206 214 226); display: block; }
+  .frame .bar span { margin-left: 16px; font-size: 18px; color: var(--muted); }
+  .frame .view { position: relative; width: 1600px; height: 711px; overflow: hidden; }
+  .frame .view img { position: absolute; left: 0; top: 0; width: 1600px; transform-origin: 0 0; }
+  .caption { position: absolute; left: 160px; bottom: 70px; width: 1600px; display: flex; align-items: baseline; gap: 28px; }
+  .caption b { font-family: var(--display); font-size: 50px; font-weight: 600; white-space: nowrap; }
+  .caption span { font-size: 28px; color: var(--muted); }
+
+  /* The backdrop: deep pharmacy green, ruled like a ledger, with a slow glow.
+     Words on it are light; cards and screens keep the application's own
+     colours, so they stand out. */
+  #stage { color: var(--ink); background: linear-gradient(135deg, rgb(8 66 60) 0%, rgb(5 44 41) 55%, rgb(3 30 29) 100%);
+    --ink: rgb(247 250 248); --muted: rgb(178 214 204); --green: rgb(124 220 190); }
+  #stage .card, #stage .frame { --ink: rgb(22 31 43); --muted: rgb(82 95 114); --green: rgb(11 110 99); color: var(--ink); }
+  #ledger { position: absolute; inset: 0; pointer-events: none;
+    background:
+      linear-gradient(90deg, transparent 118px, rgb(124 220 190 / 0.10) 118px, rgb(124 220 190 / 0.10) 121px, transparent 121px),
+      repeating-linear-gradient(180deg, transparent 0 59px, rgb(255 255 255 / 0.045) 59px 60px); }
+  .glow { position: absolute; width: 1300px; height: 1300px; border-radius: 50%; pointer-events: none; }
+  #glow1 { background: radial-gradient(circle, rgb(32 160 138 / 0.45), transparent 65%); }
+  #glow2 { background: radial-gradient(circle, rgb(222 186 110 / 0.16), transparent 65%); }
+  #vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgb(0 0 0 / 0.35) 100%); }
+  /* The Rx tile and the button turn white on the green. */
+  #stage .rx.on-dark { background: rgb(255 255 255); color: rgb(11 110 99); }
+  #stage .card .rx { background: rgb(11 110 99); color: #fff; }
+  .caption span, .benefit p { color: var(--muted); }
+
+  /* PHONE: the same video standing up, 1080 × 1920 (?v). Everything stacks,
+     and the words are bigger, because a phone is small and held close. */
+  html.vertical, html.vertical body, html.vertical #stage { width: 1080px; height: 1920px; }
+  html.vertical .label { font-size: 26px; }
+  html.vertical #s-hook h1 { font-size: 80px !important; padding: 0 70px; text-wrap: balance; }
+  html.vertical #s-hook h1 span { display: inline !important; }
+  html.vertical #notebook { width: 900px !important; }
+  html.vertical #hook3 { font-size: 38px !important; padding: 0 60px; }
+  html.vertical #s-intro > div:first-child { flex-direction: column; gap: 36px !important; }
+  html.vertical #introLogo { width: 220px !important; height: 220px !important; }
+  html.vertical #introName { font-size: 160px !important; }
+  html.vertical #introLine { font-size: 64px !important; padding: 0 70px; line-height: 1.15; }
+  html.vertical #introSub { font-size: 38px !important; padding: 0 90px; line-height: 1.4; }
+  html.vertical .benefit { grid-template-columns: 940px; align-content: center; gap: 70px; padding: 0 70px; }
+  html.vertical .benefit h2 { font-size: 88px; }
+  html.vertical .benefit p { font-size: 40px; }
+  html.vertical #moreGrid { grid-template-columns: repeat(2, 460px) !important; }
+  html.vertical #s-see h2 { font-size: 120px !important; }
+  #shotMark, #zoomPanel { display: none; }
+  html.vertical .frame { left: 40px; top: 210px; width: 1000px; }
+  html.vertical .frame .view { width: 1000px; height: 444px; }
+  html.vertical #shotCount { left: 40px !important; top: 140px !important; }
+  html.vertical #shotMark { display: block; position: absolute; border: 4px solid rgb(232 160 40); border-radius: 8px; box-shadow: 0 0 0 9999px rgb(22 31 43 / 0.28); }
+  html.vertical #zoomPanel { display: block; position: absolute; left: 40px; top: 760px; width: 1000px; overflow: hidden; border: 4px solid rgb(232 160 40); border-radius: 18px; transform-origin: 50% 0; }
+  html.vertical #zoomPanel img { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  html.vertical .caption { left: 40px; top: 1450px; bottom: auto; width: 1000px; flex-direction: column; gap: 18px; }
+  html.vertical .caption b { font-size: 68px; white-space: normal; }
+  html.vertical .caption span { font-size: 38px; line-height: 1.4; }
+  html.vertical #s-move h2 { font-size: 88px !important; padding: 0 60px; }
+  html.vertical #moveTrack { width: 1000px !important; }
+  html.vertical #moveTrack .card { width: 280px !important; }
+  html.vertical #moveTrack .card:nth-child(2) { width: 360px !important; }
+  html.vertical #moveTrack .card:nth-child(2) span { font-size: 42px !important; }
+  html.vertical #s-move p { font-size: 38px !important; padding: 0 70px; }
+  html.vertical #ctaLine { font-size: 40px !important; padding: 0 80px; line-height: 1.4; }
+  html.vertical #ctaFoot { font-size: 32px !important; padding: 0 90px; line-height: 1.4; }
+</style>
+<script>if (new URLSearchParams(location.search).has('v')) document.documentElement.classList.add('vertical');</script>
+</head>
+<body>
+<div id="stage">
+  <div class="glow" id="glow1"></div><div class="glow" id="glow2"></div><div id="ledger"></div><div id="vignette"></div>
+
+  <!-- 1. The pain -->
+  <section class="scene center" id="s-hook">
+    <h1 class="display" style="font-size: 92px; line-height: 1.1;">
+      <span id="hook1" style="display:block">Still closing your pharmacy</span>
+      <span id="hook2" style="display:block">with a notebook and a calculator?</span>
+    </h1>
+    <div id="notebook" class="card" style="margin-top: 70px; width: 760px; padding: 36px 48px; text-align: left; background: rgb(254 252 240); border-color: rgb(230 222 190);">
+      <div class="mono" style="font-size: 34px; line-height: 1.8;">
+        <div id="nb1" style="display:flex; justify-content:space-between"><span>Sales, by hand</span><span>48,200</span></div>
+        <div id="nb2" style="display:flex; justify-content:space-between"><span>Cash in the drawer</span><span>46,950</span></div>
+        <div id="nb3" style="display:flex; justify-content:space-between; border-top: 3px solid var(--ink); margin-top: 8px; padding-top: 8px; color: var(--alert); font-weight: 600"><span>Missing</span><span>1,250 ?</span></div>
+      </div>
+    </div>
+    <p id="hook3" style="margin-top: 44px; font-size: 36px; color: var(--muted);">Nobody can say where the difference went.</p>
+  </section>
+
+  <!-- 2. Pharmaco -->
+  <section class="scene center" id="s-intro">
+    <div style="display:flex; align-items:center; gap: 40px;">
+      <img id="introLogo" src="../logo/pharmaco-mark-white.svg" style="width: 180px; height: 180px;" alt="">
+      <div id="introName" class="display" style="font-size: 170px; line-height: 1;">Pharmaco</div>
+    </div>
+    <h2 id="introLine" class="display" style="margin-top: 60px; font-size: 64px; font-weight: 500;">One set of books, closed against the drawer every day.</h2>
+    <p id="introSub" style="margin-top: 28px; font-size: 34px; color: var(--muted);">Selling, stock and money for pharmacies and distributors, in one place.</p>
+  </section>
+
+  <!-- 3a. Daily closing -->
+  <section class="scene" id="s-b1">
+    <div class="benefit">
+      <div class="words">
+        <div class="label">Daily closing<span class="num">01</span></div>
+        <h2 class="display">Every day closes against the drawer.</h2>
+        <p>The books work out how much cash should be there. Count it, and the day locks only when the two agree.</p>
+      </div>
+      <div class="card sample" style="overflow:hidden">
+        <div style="padding: 28px 34px; background: rgb(243 245 248); font-size: 26px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);">Day closing · today</div>
+        <div class="row" id="b1r1"><span>Books say</span><span class="mono" id="b1v1">Rs 0</span></div>
+        <div class="row" id="b1r2"><span>Drawer counted</span><span class="mono" id="b1v2">Rs 0</span></div>
+        <div class="row" id="b1r3"><span>Difference</span><span class="mono" style="color: var(--green); font-weight: 600">Rs 0</span></div>
+        <div id="b1lock" style="padding: 26px 34px; background: var(--green); color: #fff; font-size: 30px; font-weight: 600; display:flex; align-items:center; gap: 16px;">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          Day locked. Nothing posted can be changed.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3b. Stock audit -->
+  <section class="scene" id="s-b2">
+    <div class="benefit">
+      <div class="words">
+        <div class="label">Stock audit<span class="num">02</span></div>
+        <h2 class="display">Each company's rack, counted every month.</h2>
+        <p>What the system says against what is on the shelf, batch by batch. Shortages show up, and are booked as a loss.</p>
+      </div>
+      <div class="card sample" style="overflow:hidden">
+        <div style="display:grid; grid-template-columns: 1fr 120px 140px 120px; padding: 24px 34px; background: rgb(243 245 248); font-size: 22px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);">
+          <span>Falcon rack</span><span style="text-align:right">System</span><span style="text-align:right">Counted</span><span style="text-align:right">Diff</span>
+        </div>
+        <div id="b2rows"></div>
+        <div id="b2foot" style="padding: 24px 34px; border-top: 2px solid var(--line); font-size: 26px; display:flex; gap: 18px;">
+          <span class="chip" style="background: var(--alert-tint); color: var(--alert)">2 short · booked as a loss</span>
+          <span class="chip" style="background: var(--green-tint); color: var(--green)">1 over · added to stock</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3c. Stock in and out -->
+  <section class="scene" id="s-b3">
+    <div class="benefit">
+      <div class="words">
+        <div class="label">Stock up and down<span class="num">03</span></div>
+        <h2 class="display">Every pack in and out, on record.</h2>
+        <p>Deliveries, sales, returns and counts all move stock, and stock can never go below zero. Nothing goes missing unnoticed.</p>
+      </div>
+      <div class="card sample" style="overflow:hidden">
+        <div style="display:grid; grid-template-columns: 1fr 130px 150px; padding: 24px 34px; background: rgb(243 245 248); font-size: 22px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);">
+          <span>Amoxil 500mg Capsule</span><span style="text-align:right">Move</span><span style="text-align:right">In stock</span>
+        </div>
+        <div id="b3rows"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3d. Near expiry -->
+  <section class="scene" id="s-b4">
+    <div class="benefit">
+      <div class="words">
+        <div class="label">Near expiry<span class="num">04</span></div>
+        <h2 class="display">Expiry caught before it costs you.</h2>
+        <p>Batches running out of time are flagged at the counter and valued at cost, so they are sold or sent back in time.</p>
+      </div>
+      <div class="card sample" style="overflow:hidden">
+        <div style="padding: 24px 34px; background: rgb(243 245 248); font-size: 22px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);">Batches on the shelf</div>
+        <div id="b4rows"></div>
+        <div id="b4foot" style="display:grid; grid-template-columns: 1fr 1fr; border-top: 2px solid var(--line);">
+          <div style="padding: 24px 34px; background: var(--alert-tint); color: var(--alert);"><div style="font-size: 20px; font-weight:600; letter-spacing:.1em">EXPIRED</div><div class="mono" style="font-size: 40px; font-weight:600">Rs 4,630</div></div>
+          <div style="padding: 24px 34px; background: var(--amber-tint); color: var(--amber);"><div style="font-size: 20px; font-weight:600; letter-spacing:.1em">AT RISK</div><div class="mono" style="font-size: 40px; font-weight:600">Rs 33,446</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. And the rest -->
+  <section class="scene center" id="s-more">
+    <div class="label" id="moreLabel">And everything else a shop runs on</div>
+    <div id="moreGrid" style="margin-top: 60px; display:grid; grid-template-columns: repeat(3, 500px); gap: 30px;"></div>
+  </section>
+
+  <!-- 5. See it -->
+  <section class="scene center" id="s-see">
+    <div class="label">The real application</div>
+    <h2 class="display" style="font-size: 110px; margin-top: 24px;">See it working.</h2>
+  </section>
+
+  <!-- 6. The screens -->
+  <section class="scene" id="s-screens">
+    <div class="label" id="shotCount" style="position:absolute; left:160px; top:62px;"></div>
+    <div class="frame">
+      <div class="bar"><i></i><i></i><i></i><span id="shotTitle">Pharmaco</span></div>
+      <div class="view"><img id="shotImg" alt=""><div id="shotMark"></div></div>
+    </div>
+    <div id="zoomPanel" class="card"><img id="zoomImg" alt=""></div>
+    <div class="caption"><b id="shotHead"></b><span id="shotText"></span></div>
+  </section>
+
+  <!-- 7. Moving across -->
+  <section class="scene center" id="s-move">
+    <div class="label">Already on another POS?</div>
+    <h2 class="display" style="font-size: 92px; margin-top: 24px;">Bring your old records across.</h2>
+    <div id="moveTrack" style="position: relative; margin-top: 80px; width: 1300px; height: 220px;">
+      <div class="card" style="position:absolute; left:0; top:20px; width:360px; height:180px; display:flex; align-items:center; justify-content:center; font-size: 40px; font-weight: 600; color: var(--muted)">Old POS</div>
+      <div class="card" style="position:absolute; right:0; top:20px; width:360px; height:180px; display:flex; align-items:center; justify-content:center; gap: 20px; border-color: var(--green);">
+        <img src="../logo/pharmaco-mark.svg" style="width: 76px; height: 76px;" alt=""><span class="display" style="font-size: 50px">Pharmaco</span>
+      </div>
+      <div id="moveChips"></div>
+    </div>
+    <p style="margin-top: 70px; font-size: 34px; color: var(--muted); max-width: 1300px; line-height: 1.45;">Products, suppliers and customers, with their history if you want it: every bill, delivery and expense on its own date.</p>
+  </section>
+
+  <!-- 8. Close -->
+  <section class="scene center" id="s-cta">
+    <div style="display:flex; align-items:center; gap: 34px;">
+      <img src="../logo/pharmaco-mark-white.svg" style="width: 140px; height: 140px;" alt="">
+      <div class="display" style="font-size: 130px; line-height: 1;">Pharmaco</div>
+    </div>
+    <p id="ctaLine" style="margin-top: 40px; font-size: 40px; color: var(--muted);">Pharmacies and distributors, on one set of books.</p>
+    <div id="ctaBtn" style="margin-top: 70px; background: rgb(255 255 255); color: rgb(11 110 99); box-shadow: 0 20px 50px -20px rgb(0 0 0 / 0.5); font-size: 48px; font-weight: 600; padding: 30px 70px; border-radius: 14px;">Book a free demo</div>
+    <p id="ctaContact" class="mono" style="margin-top: 44px; font-size: 40px; font-weight: 500;"></p>
+    <p id="ctaFoot" style="margin-top: 30px; font-size: 28px; color: var(--muted);">Runs on your shop's own computer, and keeps selling without internet.</p>
+  </section>
+
+</div>
+
+<script src="out/voice/timing.js"></script>
+<script>
+/* ---------------------------------------------------------------------------
+ * What the video says. Change the words here; the timing follows.
+ * ------------------------------------------------------------------------ */
+const SCRIPT = {
+  // The last screen. Put a phone, WhatsApp number or website here, e.g.
+  // 'pharmaco.pk'. One line each; an empty list shows no contact lines.
+  contact: ['faizanhumayun486@gmail.com', '+92 335 0533049'],
+
+  stock: [
+    // product, system, counted
+    ['Panadol 500mg Tablet', 40, 40],
+    ['Augmentin 625mg Tablet', 24, 22],
+    ['Brufen 400mg Tablet', 18, 19],
+    ['Risek 20mg Capsule', 30, 30],
+  ],
+  moves: [
+    // what, change
+    ['Delivery INV-4463', +120],
+    ['Bill 2011260016', -3],
+    ['Bill 2011260017', -2],
+    ['Returned to company', -10],
+    ['Stock count, 2 short', -2],
+  ],
+  batches: [
+    // product, batch label, chip text, kind (alert | amber | ok), how full the bar is
+    ['Co-Ex 120ml Syrup', 'Nov 2026', 'Expired', 'alert', 1],
+    ['Flagyl 400mg Tablet', 'Dec 2026', '10 days', 'amber', 0.93],
+    ['Ventolin Inhaler', 'Feb 2027', '72 days', 'amber', 0.7],
+    ['Calpol 120ml Syrup', 'Mar 2028', '16 months', 'ok', 0.2],
+  ],
+  more: [
+    ['A fast till', 'Scan a barcode, take cash, wallet, bank or credit.'],
+    ['Market credit', 'A statement for every customer, ageing and overdue.'],
+    ['Company accounts', 'What you owe each supplier, paid in full or in part.'],
+    ['Works offline', 'The counter keeps selling with no internet.'],
+    ['Every change on record', 'Who did what, when, on which computer.'],
+    ['Reports', 'Sales, purchases and stock, as spreadsheets.'],
+  ],
+  screens: [
+    // image, window title, heading, caption, focus [x, y] in the image's own
+    // pixels and zoom (wide), and the part a phone magnifies under the whole
+    // screen: [x, y, width, height] in the image's own pixels
+    ['../../public/images/landing/dashboard.png', 'Dashboard', 'Where the business stands', 'Sales, profit, credit, near-expiry stock and the stock count, summed from the books.', [1480, 700], 1.2, [500, 430, 1440, 880]],
+    ['../../public/images/landing/pos.png', 'Sell at the counter', 'A fast counter', 'Scan or search, see what is in stock, and take cash, a wallet, a bank transfer or credit.', [720, 620], 1.45, [40, 170, 1230, 860]],
+    ['../../public/images/landing/closing.png', 'Closing the day', 'Closing the day', 'The books say what should be in the drawer. Count it, and the day closes.', [2380, 940], 1.6, [1930, 570, 950, 700]],
+    ['../../public/images/landing/expiring.png', 'Near expiry', 'Near expiry, valued', 'What has expired and what is at risk, at cost, before it becomes a loss.', [1180, 600], 1.15, [50, 440, 1860, 820]],
+  ],
+  movers: ['Products', 'Suppliers', 'Customers', 'Bills', 'Deliveries', 'Expenses'],
+};
+
+/* ---------------------------------------------------------------------------
+ * The order of the video, and what the voice says over each part. A part
+ * lasts as long as its sentence takes to say (render.mjs measures it), and
+ * never less than `min` seconds, so the animation always has room.
+ * ------------------------------------------------------------------------ */
+const PLAN = [
+  { id: 's-hook', min: 6, say: "Still closing your pharmacy with a notebook and a calculator? When the cash doesn't match the sales, nobody knows where the difference went." },
+  { id: 's-intro', min: 5.5, say: 'Meet Pharmaco: one set of books for your pharmacy or distribution business, closed against the cash drawer every day.' },
+  { id: 's-b1', min: 6, say: 'Each evening, Pharmaco works out the cash that should be in the drawer. Count it, and the day locks only when they agree.' },
+  { id: 's-b2', min: 6, say: "Count each company's rack every month, batch by batch. Shortages show up, and are booked for you." },
+  { id: 's-b3', min: 6, say: 'Every pack in and out is on record, and stock can never go below zero. Nothing goes missing unnoticed.' },
+  { id: 's-b4', min: 6, say: 'Medicines near expiry are flagged at the counter and valued at cost, so you sell or return them in time.' },
+  { id: 's-more', min: 5.5, say: 'Plus a fast till, customer credit, supplier accounts, reports, and a record of every change. It even works without the internet.' },
+  { id: 's-see', min: 2.5, say: "Here's the real app." },
+  { id: 's-screens', shot: 0, min: 5, say: 'The dashboard: sales, profit, credit and stock, at a glance.' },
+  { id: 's-screens', shot: 1, min: 5, say: 'The till: scan, sell, and take cash, wallet, bank or credit.' },
+  { id: 's-screens', shot: 2, min: 5, say: 'Closing: the books say what should be in the drawer.' },
+  { id: 's-screens', shot: 3, min: 5, say: "Near expiry: what's at risk, valued at cost." },
+  { id: 's-move', min: 6, say: 'Switching from another system? Bring your products, suppliers, customers and history with you.' },
+  { id: 's-cta', min: 9, say: 'Pharmaco. Book your free demo today. Our details are on the screen.' },
+];
+const LEAD = 0.5;   // the voice starts this long after its part
+const TAIL = 0.8;   // and the part holds this long after it stops
+
+/* Where each part starts and ends. `voice` is each sentence's length in
+   seconds (from render.mjs); without it, every part keeps its minimum. */
+let SCENES = [], DURATION = 0;
+function setTiming(voice = []) {
+  let at = 0;
+  SCENES = PLAN.map((part, i) => {
+    const len = Math.max(part.min, voice[i] ? LEAD + voice[i] + TAIL : 0);
+    const scene = { ...part, start: at, end: at + len, voiceAt: at + LEAD };
+    at += len;
+    return scene;
+  });
+  DURATION = at;
+  return SCENES.map(({ start, end, voiceAt }) => ({ start, end, voiceAt }));
+}
+setTiming(window.VOICE || []);
+const FADE = 0.45;
+
+/* ---------------------------------------------------------------------------
+ * Drawing. seek(t) puts every element where it is at second t, from nothing
+ * but t, so a frame can be drawn in any order.
+ * ------------------------------------------------------------------------ */
+const $ = id => document.getElementById(id);
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const prog = (t, start, dur) => clamp((t - start) / dur);
+const out3 = x => 1 - Math.pow(1 - x, 3);
+const inOut = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const back = x => { const c = 1.5; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+const money = n => 'Rs ' + Math.round(n).toLocaleString('en-US');
+
+/* Fades and lifts an element in from `start`, over `dur` seconds. */
+function rise(el, t, start, dur = 0.7, dist = 40) {
+  const p = out3(prog(t, start, dur));
+  el.style.opacity = p;
+  el.style.transform = `translateY(${(1 - p) * dist}px)`;
+}
+function pop(el, t, start, dur = 0.5) {
+  const p = prog(t, start, dur);
+  el.style.opacity = clamp(p * 2);
+  el.style.transform = `scale(${0.85 + 0.15 * back(p)})`;
+}
+
+/* Rows built once. */
+function build() {
+  $('b2rows').innerHTML = SCRIPT.stock.map(([name, sys, cnt], i) => {
+    const d = cnt - sys;
+    const col = d < 0 ? 'var(--alert)' : d > 0 ? 'var(--green)' : 'var(--muted)';
+    return `<div class="row" style="display:grid; grid-template-columns: 1fr 120px 140px 120px;" id="b2r${i}">
+      <span>${name}</span><span class="mono" style="text-align:right">${sys}</span>
+      <span class="mono" style="text-align:right" id="b2c${i}">·</span>
+      <span class="mono" style="text-align:right; color:${col}; font-weight:600" id="b2d${i}">${d > 0 ? '+' + d : d === 0 ? '0' : d}</span></div>`;
+  }).join('');
+
+  let bal = 4;
+  $('b3rows').innerHTML = SCRIPT.moves.map(([what, n], i) => {
+    bal += n;
+    const col = n > 0 ? 'var(--green)' : 'var(--alert)';
+    return `<div class="row" style="display:grid; grid-template-columns: 1fr 130px 150px;" id="b3r${i}">
+      <span>${what}</span><span class="mono" style="text-align:right; color:${col}; font-weight:600">${n > 0 ? '+' + n : n}</span>
+      <span class="mono" style="text-align:right">${bal}</span></div>`;
+  }).join('');
+
+  const tone = { alert: ['var(--alert-tint)', 'var(--alert)'], amber: ['var(--amber-tint)', 'var(--amber)'], ok: ['var(--green-tint)', 'var(--green)'] };
+  $('b4rows').innerHTML = SCRIPT.batches.map(([name, exp, chip, kind], i) => `
+    <div class="row" style="display:grid; grid-template-columns: 1fr 160px 170px; gap: 20px; padding-bottom: 30px; position: relative;" id="b4r${i}">
+      <span>${name}</span><span style="color: var(--muted); font-size: 26px">${exp}</span>
+      <span style="text-align:right"><span class="chip" style="background:${tone[kind][0]}; color:${tone[kind][1]}">${chip}</span></span>
+      <div style="position:absolute; left:34px; right:34px; bottom:14px; height:6px; border-radius:3px; background: rgb(233 237 242)">
+        <div id="b4b${i}" style="height:100%; width:0; border-radius:3px; background:${tone[kind][1]}"></div></div>
+    </div>`).join('');
+
+  $('moreGrid').innerHTML = SCRIPT.more.map(([h, b], i) => `
+    <div class="card" id="m${i}" style="padding: 34px 38px; text-align:left;">
+      <div style="font-size: 36px; font-weight: 600;">${h}</div>
+      <div style="margin-top: 12px; font-size: 26px; color: var(--muted); line-height: 1.4">${b}</div></div>`).join('');
+
+  $('moveChips').innerHTML = SCRIPT.movers.map((w, i) =>
+    `<span class="chip" id="mv${i}" style="position:absolute; top: 88px; background: var(--green-tint); color: var(--green); font-size: 26px;">${w}</span>`).join('');
+
+  $('ctaContact').innerHTML = SCRIPT.contact.map(c => `<span style="display:block; margin-top:10px">${c}</span>`).join('');
+}
+
+const draw = {
+  's-hook'(t) {
+    rise($('hook1'), t, 0.2);
+    rise($('hook2'), t, 0.8);
+    rise($('notebook'), t, 2.0);
+    rise($('nb1'), t, 2.3, 0.5, 16);
+    rise($('nb2'), t, 2.9, 0.5, 16);
+    rise($('nb3'), t, 3.6, 0.5, 16);
+    rise($('hook3'), t, 4.4);
+  },
+  's-intro'(t) {
+    pop($('introLogo'), t, 0.1, 0.7);
+    rise($('introName'), t, 0.4, 0.8);
+    rise($('introLine'), t, 1.4);
+    rise($('introSub'), t, 2.2);
+  },
+  's-b1'(t) {
+    benefit('s-b1', t);
+    rise($('b1r1'), t, 1.0, 0.5, 16); $('b1v1').textContent = money(48200 * out3(prog(t, 1.0, 1.2)));
+    rise($('b1r2'), t, 1.8, 0.5, 16); $('b1v2').textContent = money(48200 * out3(prog(t, 1.8, 1.4)));
+    rise($('b1r3'), t, 3.2, 0.5, 16);
+    pop($('b1lock'), t, 3.8, 0.5);
+  },
+  's-b2'(t) {
+    benefit('s-b2', t);
+    SCRIPT.stock.forEach(([, , cnt], i) => {
+      const at = 1.0 + i * 0.55;
+      rise($('b2r' + i), t, at, 0.45, 16);
+      $('b2c' + i).textContent = t >= at + 0.5 ? cnt : '·';
+      $('b2d' + i).style.opacity = prog(t, at + 0.6, 0.3);
+    });
+    rise($('b2foot'), t, 3.9, 0.5, 16);
+  },
+  's-b3'(t) {
+    benefit('s-b3', t);
+    SCRIPT.moves.forEach((_, i) => rise($('b3r' + i), t, 1.0 + i * 0.6, 0.45, -24));
+  },
+  's-b4'(t) {
+    benefit('s-b4', t);
+    SCRIPT.batches.forEach((b, i) => {
+      rise($('b4r' + i), t, 1.0 + i * 0.45, 0.45, 16);
+      $('b4b' + i).style.width = (b[4] * 100 * inOut(prog(t, 1.3 + i * 0.45, 1.1))) + '%';
+    });
+    rise($('b4foot'), t, 3.4, 0.5, 16);
+  },
+  's-more'(t) {
+    rise($('moreLabel'), t, 0.2);
+    SCRIPT.more.forEach((_, i) => pop($('m' + i), t, 0.6 + i * 0.25, 0.55));
+  },
+  's-see'(t) {},
+  's-screens'(local, part) {
+    const each = part.end - part.start;
+    const i = part.shot;
+    const vertical = document.documentElement.classList.contains('vertical');
+    const [src, title, head, text, [fx, fy], zoom, part2] = SCRIPT.screens[i];
+
+    const img = $('shotImg');
+    if (!img.src.endsWith(src.replace('../..', ''))) img.src = src;
+    $('shotTitle').textContent = 'Pharmaco · ' + title;
+    $('shotHead').textContent = head;
+    $('shotText').textContent = text;
+    $('shotCount').textContent = `${String(i + 1).padStart(2, '0')} / ${String(SCRIPT.screens.length).padStart(2, '0')}`;
+
+    // In: the window slides up. Then it eases in on the part that matters.
+    const frame = document.querySelector('#s-screens .frame');
+    const caption = document.querySelector('#s-screens .caption');
+    const enter = out3(prog(local, 0, 0.8));
+    const leave = inOut(prog(local, each - 0.5, 0.5));
+    frame.style.opacity = enter * (1 - leave);
+    frame.style.transform = `translateY(${(1 - enter) * 80 - leave * 40}px)`;
+    rise(caption, local, 0.9, 0.6, 24);
+    caption.style.opacity *= (1 - leave);
+
+    const view = document.querySelector('#s-screens .view');
+    const W = view.clientWidth, H = view.clientHeight;
+    const k = W / 2880;
+    img.style.width = W + 'px';
+
+    if (vertical) {
+      // The whole screen, uncut; then the part that matters, outlined on it
+      // and magnified underneath, drifting slowly so it is not a still.
+      img.style.transform = 'none';
+      const [x, y, w, h] = part2;
+      const mark = $('shotMark');
+      Object.assign(mark.style, { left: x * k + 'px', top: y * k + 'px', width: w * k + 'px', height: h * k + 'px' });
+      mark.style.opacity = out3(prog(local, 1.1, 0.5));
+
+      const panel = $('zoomPanel'), zimg = $('zoomImg');
+      if (!zimg.src.endsWith(src.replace('../..', ''))) zimg.src = src;
+      const PW = 1000, PH = Math.min(660, PW * h / w);
+      const zs = PW / w * (1 + 0.05 * prog(local, 1.6, each - 2));
+      panel.style.height = PH + 'px';
+      zimg.style.width = 2880 + 'px';
+      zimg.style.transform = `translate(${-(x + w / 2) * zs + PW / 2}px, ${-(y + h / 2) * zs + PH / 2}px) scale(${zs})`;
+      const grow = out3(prog(local, 1.5, 0.7));
+      panel.style.opacity = grow * (1 - leave);
+      panel.style.transform = `translateY(${(1 - grow) * -60}px) scale(${0.9 + 0.1 * grow})`;
+      return;
+    }
+
+    // Wide: the picture fills the window, then eases in on what matters.
+    const p = inOut(prog(local, 1.4, 2.4));
+    const z = 1 + (zoom - 1) * p;
+    const cx = 1440 + (fx - 1440) * p, cy = 640 + (fy - 640) * p;
+    const tx = clamp(W / 2 - z * cx * k, W - z * 2880 * k, 0);
+    const ty = clamp(H / 2 - z * cy * k, H - z * 1280 * k, 0);
+    img.style.transform = `translate(${tx}px, ${ty}px) scale(${z})`;
+  },
+  's-move'(t) {
+    const track = $('moveTrack'), box = track.querySelector('.card').offsetWidth;
+    const span = track.offsetWidth - 2 * box - 160;
+    SCRIPT.movers.forEach((_, i) => {
+      const p = prog(t, 0.8 + i * 0.45, 1.6);
+      const el = $('mv' + i);
+      el.style.left = (box + 20 + inOut(p) * span) + 'px';
+      el.style.opacity = p <= 0 || p >= 1 ? 0 : Math.min(1, p * 5, (1 - p) * 5);
+    });
+  },
+  's-cta'(t) {
+    rise($('ctaLine'), t, 0.6);
+    pop($('ctaBtn'), t, 1.3, 0.6);
+    rise($('ctaContact'), t, 1.9);
+    rise($('ctaFoot'), t, 2.4);
+  },
+};
+
+function benefit(id, t) {
+  const s = $(id);
+  rise(s.querySelector('.label'), t, 0.1);
+  rise(s.querySelector('h2'), t, 0.3);
+  rise(s.querySelector('p'), t, 0.6);
+  rise(s.querySelector('.sample'), t, 0.5, 0.8, 60);
+}
+
+function seek(t) {
+  $('glow1').style.transform = `translate(${-250 + 260 * Math.sin(t / 9)}px, ${-350 + 180 * Math.cos(t / 11)}px)`;
+  $('glow2').style.transform = `translate(${1000 + 220 * Math.cos(t / 10)}px, ${250 + 160 * Math.sin(t / 8)}px)`;
+  const part = SCENES.find(s => t >= s.start && t < s.end) ?? SCENES[SCENES.length - 1];
+  for (const el of document.querySelectorAll('.scene')) {
+    if (el.id !== part.id) el.style.opacity = 0;
+  }
+  const local = t - part.start;
+  // The screens fade each window themselves, so their part stays up.
+  $(part.id).style.opacity = part.id === 's-screens' ? 1
+    : Math.min(prog(local, 0, FADE), 1 - prog(t, part.end - FADE, FADE));
+  draw[part.id](local, part);
+}
+
+build();
+window.seek = seek;
+window.setTiming = setTiming;
+window.PLAN = PLAN;
+window.duration = () => DURATION;
+
+/* Watching in a browser: play in real time. render.mjs adds ?render. */
+if (!location.search.includes('render')) {
+  let start = performance.now(), paused = false, at = 0;
+  const tick = now => {
+    if (!paused) at = ((now - start) / 1000) % DURATION;
+    seek(at);
+    requestAnimationFrame(tick);
+  };
+  addEventListener('keydown', e => {
+    if (e.code === 'Space') { paused = !paused; start = performance.now() - at * 1000; }
+    if (e.code === 'ArrowRight') { at = Math.min(DURATION, at + 2); start = performance.now() - at * 1000; }
+    if (e.code === 'ArrowLeft') { at = Math.max(0, at - 2); start = performance.now() - at * 1000; }
+  });
+  const [w, h] = document.documentElement.classList.contains('vertical') ? [1080, 1920] : [1920, 1080];
+  const fit = () => { document.body.style.transform = `scale(${Math.min(innerWidth / w, innerHeight / h)})`; document.body.style.transformOrigin = '0 0'; };
+  addEventListener('resize', fit);
+  fit();
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

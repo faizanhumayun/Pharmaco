@@ -3,22 +3,32 @@
 namespace App\Http\Controllers\Business;
 
 use App\Domain\Companies\Actions\CreateCompany;
+use App\Domain\Companies\Actions\RecordCompanyPayment;
+use App\Domain\Companies\Actions\SetCompanyActive;
 use App\Domain\Companies\CompanyPurchases;
+use App\Domain\Companies\CompanySales;
 use App\Domain\Ledger\BalanceService;
-use App\Enums\AccountCode;
+use App\Domain\Stock\Audits\CompanyAuditReport;
+use App\Domain\Stock\Audits\CompanyAuditSchedule;
 use App\Domain\Stock\StockLedger;
-use App\Models\CompanyProduct;
+use App\Enums\AccountCode;
+use App\Enums\TransactionType;
+use App\Exceptions\LedgerException;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Business\SetCompanyActiveRequest;
 use App\Models\Business;
 use App\Models\Company;
+use App\Models\CompanyAudit;
+use App\Models\CompanyProduct;
 use App\Models\DailyEntry;
 use App\Models\LedgerEntry;
 use App\Models\PurchaseLine;
-use App\Enums\TransactionType;
 use App\Support\Money;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 
 class CompanyController extends Controller
 {
@@ -28,15 +38,17 @@ class CompanyController extends Controller
 
         // Name or code, whichever the reader has to hand.
         $search = trim((string) $request->string('q'));
-        $status = in_array($request->string('status')->toString(), ['active', 'inactive'], true)
+        // Active companies unless asked otherwise: an inactive one is kept for
+        // its history, not for the day's work.
+        $status = in_array($request->string('status')->toString(), ['active', 'inactive', 'all'], true)
             ? $request->string('status')->toString()
-            : 'all';
+            : 'active';
 
         $companies = Company::forBusiness($business)
             ->with('account')
             ->when($search !== '', fn ($q) => $q->where(fn ($w) => $w
-                ->where('name', 'like', '%' . $search . '%')
-                ->orWhere('code', 'like', '%' . $search . '%')))
+                ->where('name', 'like', '%'.$search.'%')
+                ->orWhere('code', 'like', '%'.$search.'%')))
             ->when($status !== 'all', fn ($q) => $q->where('is_active', $status === 'active'))
             ->orderBy('name')
             ->get();
@@ -65,12 +77,15 @@ class CompanyController extends Controller
         ]);
 
         $total = $balances->asAt($business, AccountCode::CompanyPayables);
-        $sum = Money::sum($owed);
-
+        // What no company's ledger holds is read against every company, not
+        // only those listed: a hidden inactive company is still linked.
+        $every = $balances->all($business);
+        $sum = Money::sum(Company::forBusiness($business)->with('account:id,code')->get()
+            ->map(fn (Company $c) => $c->account ? $every->get($c->account->code, Money::zero()) : Money::zero()));
 
         // Each company's goods in hand at purchase price — the same figures
         // the company audit list shows.
-        $stockValues = app(\App\Domain\Stock\Audits\CompanyAuditSchedule::class)->for($business)
+        $stockValues = app(CompanyAuditSchedule::class)->for($business, withInactive: true)
             ->mapWithKeys(fn ($row) => [$row['company']->id => ['value' => $row['value'], 'products' => $row['products']]]);
         $stockOf = fn (Company $c) => $stockValues->get($c->id, ['value' => Money::zero(), 'products' => 0]);
 
@@ -106,8 +121,8 @@ class CompanyController extends Controller
         $listedWithStock = $companies->filter(fn (Company $c) => $stockOf($c)['products'] > 0)->count();
 
         // A page at a time, once the list outgrows a screen.
-        $page = \Illuminate\Pagination\LengthAwarePaginator::resolveCurrentPage();
-        $companies = new \Illuminate\Pagination\LengthAwarePaginator(
+        $page = LengthAwarePaginator::resolveCurrentPage();
+        $companies = new LengthAwarePaginator(
             $companies->forPage($page, 50)->values(),
             $companies->count(),
             50,
@@ -150,7 +165,7 @@ class CompanyController extends Controller
         ]);
     }
 
-    public function store(Request $request, Business $business, CreateCompany $action): RedirectResponse|\Illuminate\Http\JsonResponse
+    public function store(Request $request, Business $business, CreateCompany $action): RedirectResponse|JsonResponse
     {
         $this->authorize('configure', $business);
 
@@ -222,6 +237,23 @@ class CompanyController extends Controller
         ];
     }
 
+    /** Switched off or back on. Nothing is removed; see SetCompanyActive. */
+    public function setActive(
+        SetCompanyActiveRequest $request,
+        Business $business,
+        Company $company,
+        SetCompanyActive $action,
+    ): RedirectResponse {
+        abort_if($company->business_id !== $business->id, 404);
+
+        $active = $request->boolean('active');
+        $action->handle($company, $active, $request->user());
+
+        return back()->with('status', $active
+            ? "{$company->name} is active again."
+            : "{$company->name} is now inactive. Its products, stock, bills and balance are kept, and its products can still be counted in any company's stock audit. Show inactive companies with the Status filter.");
+    }
+
     /**
      * A payment to this company against what is owed to it.
      *
@@ -232,9 +264,9 @@ class CompanyController extends Controller
         Request $request,
         Business $business,
         Company $company,
-        \App\Domain\Companies\Actions\RecordCompanyPayment $action,
-    ): \Illuminate\Http\RedirectResponse {
-        $this->authorize('create', [\App\Models\DailyEntry::class, $business]);
+        RecordCompanyPayment $action,
+    ): RedirectResponse {
+        $this->authorize('create', [DailyEntry::class, $business]);
 
         abort_if($company->business_id !== $business->id, 403);
 
@@ -254,7 +286,7 @@ class CompanyController extends Controller
                 $request->user(),
                 $data['reference'] ?? null,
             );
-        } catch (\App\Exceptions\LedgerException $e) {
+        } catch (LedgerException $e) {
             return back()->withInput()->withErrors(['amount' => $e->getMessage()]);
         }
 
@@ -313,11 +345,11 @@ class CompanyController extends Controller
             'purchases' => app(CompanyPurchases::class)->totals($business)
                 ->get($company->id, CompanyPurchases::none()),
             // What their goods have sold for at the counter, returns taken off.
-            'sales' => app(\App\Domain\Companies\CompanySales::class)->for($business, $company),
+            'sales' => app(CompanySales::class)->for($business, $company),
             // Its last finished audit, and what that did to the stock value.
-            'lastAudit' => ($last = \App\Models\CompanyAudit::forBusiness($business)
+            'lastAudit' => ($last = CompanyAudit::forBusiness($business)
                 ->where('company_id', $company->id)->done()->latest('id')->first())
-                ? ['audit' => $last, 'change' => app(\App\Domain\Stock\Audits\CompanyAuditReport::class)->change($last)]
+                ? ['audit' => $last, 'change' => app(CompanyAuditReport::class)->change($last)]
                 : null,
             'productCount' => $company->products()->count(),
             // A list read but not yet applied is easy to forget about, so the

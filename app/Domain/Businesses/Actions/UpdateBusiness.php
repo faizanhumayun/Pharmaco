@@ -20,6 +20,7 @@ class UpdateBusiness
             fn ($key) => in_array($key, [
                 'name', 'business_type', 'currency', 'timezone', 'receipt_format', 'accent', 'receipt_footer', 'pos_net_bill', 'pos_print', 'pos_balance', 'expiry_alert_months',
                 'address', 'phone', 'email', 'ntn', 'notes',
+                'drug_licence_no', 'drug_licence_expires_on', 'invoice_warranty', 'invoice_hidden_columns', 'bill_show_generic',
             ], true),
             ARRAY_FILTER_USE_KEY
         ));

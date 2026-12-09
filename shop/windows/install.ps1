@@ -72,6 +72,8 @@ try {
     }
 
     Copy-Item "$Kit\set-env.php" "$Target\set-env.php" -Force
+    # Pharmaco's icon, for the desktop and Start menu shortcuts.
+    Copy-Item "$Kit\Pharmaco.ico" "$Target\Pharmaco.ico" -Force
 
     # The certificates PHP checks a secure site against. Copied every time, so
     # an installation made from an older kit gets them on its next update.
@@ -197,12 +199,22 @@ try {
     Get-NetFirewallRule -DisplayName 'Pharmaco' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     New-NetFirewallRule -DisplayName 'Pharmaco' -Direction Inbound -Protocol TCP -LocalPort $Port -Action Allow | Out-Null
 
-    Set-Content -Path "$env:PUBLIC\Desktop\Pharmaco.url" -Encoding ASCII -Value @('[InternetShortcut]', "URL=$Address")
-
-    # A second shortcut for the counter: the browser opened so that Print sends
-    # the slip straight to the default printer, with no preview in between.
-    # Only a browser started with this switch does that, and only when it is
-    # started fresh - hence a profile folder of its own.
+    # --- Pharmaco as an application of its own --------------------------------
+    # The shortcuts open Pharmaco in a window of its own: the browser in app
+    # mode (--app), so there is no address bar, no tabs and no browser menus,
+    # and Pharmaco's icon on the desktop, in the Start menu and on the
+    # taskbar. It is the same Laravel application at $Address underneath.
+    #
+    # Each window keeps a profile folder of its own: it is a separate program
+    # on the taskbar, apart from anyone's own browsing, and the device chip
+    # remembers this computer's name in it.
+    #
+    # The till's window is also started with --kiosk-printing, so Print sends
+    # the slip straight to the default printer with no preview. Only a
+    # browser started fresh with that switch does it, hence its own profile.
+    #
+    # Edge is on every Windows 10 and 11 computer; Chrome is used if it is
+    # there, as it was before.
     $Browser = @(
         "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
         "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
@@ -211,13 +223,37 @@ try {
         "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
     ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 
+    $Desktop   = "$env:PUBLIC\Desktop"
+    $StartMenu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Pharmaco"
+    New-Item -ItemType Directory -Force -Path $StartMenu | Out-Null
+
+    # What earlier kits put on the desktop: a plain web link, and the till
+    # shortcut under its older name.
+    Remove-Item "$Desktop\Pharmaco.url", "$Desktop\Pharmaco Till (prints directly).lnk" -Force -ErrorAction SilentlyContinue
+
+    function New-Shortcut($path, $arguments, $description) {
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
+        $link.TargetPath = $Browser
+        $link.Arguments = $arguments
+        $link.WorkingDirectory = $Target
+        $link.IconLocation = "$Target\Pharmaco.ico,0"
+        $link.Description = $description
+        $link.Save()
+    }
+
     if ($Browser) {
-        $Link = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:PUBLIC\Desktop\Pharmaco Till (prints directly).lnk")
-        $Link.TargetPath = $Browser
-        $Link.Arguments = "--kiosk-printing --user-data-dir=`"$Target\till-browser`" --no-first-run --start-maximized $Address"
-        $Link.IconLocation = "$Browser,0"
-        $Link.Description = 'Pharmaco, with slips printed straight to the default printer'
-        $Link.Save()
+        $App  = "--app=$Address --user-data-dir=`"$Target\app-browser`" --no-first-run --start-maximized"
+        $Till = "--app=$Address --kiosk-printing --user-data-dir=`"$Target\till-browser`" --no-first-run --start-maximized"
+
+        foreach ($folder in @($Desktop, $StartMenu)) {
+            New-Shortcut "$folder\Pharmaco.lnk" $App 'Pharmaco'
+            New-Shortcut "$folder\Pharmaco Till.lnk" $Till 'Pharmaco at the counter: slips print straight to the default printer'
+        }
+    } else {
+        # No Edge or Chrome at all (very unusual): a plain link, opened by
+        # whatever browser this computer has.
+        Set-Content -Path "$Desktop\Pharmaco.url" -Encoding ASCII -Value @('[InternetShortcut]', "URL=$Address", "IconFile=$Target\Pharmaco.ico", 'IconIndex=0')
+        Copy-Item "$Desktop\Pharmaco.url" "$StartMenu\Pharmaco.url" -Force
     }
 
     $addresses = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
@@ -226,13 +262,23 @@ try {
     Start-Sleep -Seconds 4
 
     Write-Host "`nPharmaco is $(if ($Updating) { 'updated' } else { 'installed' })." -ForegroundColor Green
-    Write-Host "  On this computer:       $Address   (there is a Pharmaco shortcut on the desktop; http://localhost:$Port works too)"
-    if ($Browser) { Write-Host "  To print without a preview: open 'Pharmaco Till (prints directly)' on the desktop, and make the slip printer the default printer." }
+    Write-Host "  To open it:             the Pharmaco icon on the desktop or in the Start menu (it opens in its own window)"
+    if ($Browser) { Write-Host "  At the counter:         the Pharmaco Till icon prints slips with no preview; make the slip printer the default printer." }
+    Write-Host "  On this computer:       $Address   (http://localhost:$Port works too)"
     Write-Host "  From other computers:   $($addresses -join '   or   ')"
+    Write-Host "                          (for the same icon and window there: copy this kit to that computer and double-click"
+    Write-Host "                           'Add Pharmaco to this computer', then type this computer's address)"
     Write-Host "  Sign in at:             $Address/back-office/login"
     Write-Host "`nThe books are in $Target\data. Backups are written to $Target\app\storage\app\private\mirror\out"
 
-    Start-Process $Address
+    # Opened through Explorer, so the window runs as the person signed in to
+    # Windows and not as the administrator this installer runs as (a profile
+    # folder made by an administrator's browser is not theirs to write).
+    if ($Browser) {
+        Start-Process explorer.exe "`"$StartMenu\Pharmaco.lnk`""
+    } else {
+        Start-Process $Address
+    }
 }
 catch {
     Write-Host "`nSTOPPED: $($_.Exception.Message)" -ForegroundColor Red

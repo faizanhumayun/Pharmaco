@@ -14,7 +14,7 @@ class PosBillLine extends Model
     use BelongsToBusiness;
 
     protected $fillable = [
-        'business_id', 'pos_bill_id', 'company_product_id', 'name',
+        'business_id', 'pos_bill_id', 'company_product_id', 'name', 'batch_no',
         'quantity', 'loose_quantity', 'units_per_pack', 'short_by', 'unit_price', 'unit_cost', 'line_total',
     ];
 

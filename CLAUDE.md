@@ -178,8 +178,10 @@ Every colour, font, corner and gap is defined once, in
 - Accent scales are written `--a-50…950` and read as `--accent-50…950`, so
   **Strong colours** (`html.screen-strong`, per computer, from the device
   chip; `pharmacoScreen()` in `partials/theme-script.blade.php`) can map them
-  a step darker and deepen the neutrals for dull LCDs. A new colour must look
-  right in both.
+  a step darker and deepen the neutrals for dull LCDs. **High contrast**
+  (`html.screen-contrast`, always together with `screen-strong`) goes further
+  for old screens that show pale grey as white: pale greys and accent tints
+  pulled well down. A new colour must look right in all three.
 - Charts take colours from `themeColor('chart-1')` (see
   `partials/theme-script.blade.php`), which reads the same file.
 - The usage rules are in `docs/brand-book.md`. The landing page's words are in
@@ -190,7 +192,7 @@ Every colour, font, corner and gap is defined once, in
 Handled once, in `resources/css/app.css` ("SMALLER SCREENS"), for a 13-inch
 laptop or a Windows laptop at 125–150% scaling (about 1280 × 650):
 
-- the root font size scales with the window's width (14px at 1280, 16px by
+- the root font size scales with the window's width (15px at 1280, 17px by
   about 1780), and since sizes are in rem everything follows;
 - on a short window (`max-height: 820px`) page headings, page padding and the
   till's rows and foot are tightened.

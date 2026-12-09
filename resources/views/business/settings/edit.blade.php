@@ -23,8 +23,8 @@
     // A refused save names a field that may sit in another section: open
     // that one, and mark every section that has something to fix.
     $fieldSection = [
-        'address' => 'details', 'phone' => 'details', 'email' => 'details', 'ntn' => 'details',
-        'receipt_format' => 'printing', 'receipt_footer' => 'printing',
+        'address' => 'details', 'phone' => 'details', 'email' => 'details', 'ntn' => 'details', 'drug_licence_no' => 'details', 'drug_licence_expires_on' => 'details',
+        'receipt_format' => 'printing', 'receipt_footer' => 'printing', 'invoice_warranty' => 'printing', 'invoice_columns' => 'printing', 'bill_show_generic' => 'printing',
         'pos_net_bill' => 'printing', 'pos_print' => 'printing', 'pos_balance' => 'printing',
         'accent' => 'colour', 'expiry_alert_months' => 'expiry',
     ];
@@ -119,6 +119,23 @@
                                                   :value="old('ntn', $business->ntn)" maxlength="40" />
                                     <x-input-error :messages="$errors->get('ntn')" class="mt-1" />
                                 </div>
+
+                                {{-- Printed on the A4 invoice beside the NTN: a pharmacy
+                                     buys only from a licensed distributor and checks. --}}
+                                <div>
+                                    <x-input-label for="drug_licence_no" value="Drug licence no." />
+                                    <x-text-input id="drug_licence_no" name="drug_licence_no" type="text" class="mt-1 block w-full"
+                                                  :value="old('drug_licence_no', $business->drug_licence_no)" placeholder="01-374-0006-99376D" maxlength="60" />
+                                    <x-input-error :messages="$errors->get('drug_licence_no')" class="mt-1" />
+                                </div>
+
+                                <div>
+                                    <x-input-label for="drug_licence_expires_on" value="Licence valid until" />
+                                    <input id="drug_licence_expires_on" name="drug_licence_expires_on" type="date"
+                                           value="{{ old('drug_licence_expires_on', $business->drug_licence_expires_on?->toDateString()) }}"
+                                           class="mt-1 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-emerald-600 focus:ring-emerald-600">
+                                    <x-input-error :messages="$errors->get('drug_licence_expires_on')" class="mt-1" />
+                                </div>
                             </div>
 
                             {{-- A bill with nothing but a name on it is the thing people
@@ -200,13 +217,63 @@
                                             <div x-ref="editor" contenteditable="true" x-on:input="sync()" x-on:blur="sync()"
                                                  x-on:paste.prevent="document.execCommand('insertText', false, $event.clipboardData.getData('text/plain')); sync()"
                                                  role="textbox" aria-multiline="true" aria-label="Bill footer"
-                                                 class="mx-auto min-h-[4.5rem] w-[80mm] max-w-full bg-white px-3 py-2 text-center text-[11px] font-medium leading-snug text-gray-900 shadow-sm ring-1 ring-slate-200 focus:outline-none [&_ul]:list-disc [&_ul]:pl-4 [&_ul]:text-left [&_ol]:list-decimal [&_ol]:pl-4 [&_ol]:text-left"></div>
+                                                 class="slip-words mx-auto min-h-[4.5rem] w-[80mm] max-w-full bg-white px-3 py-2 text-center text-[11px] font-medium text-gray-900 shadow-sm ring-1 ring-slate-200 focus:outline-none [&_ul]:list-disc [&_ul]:pl-4 [&_ul]:text-left [&_ol]:list-decimal [&_ol]:pl-4 [&_ol]:text-left"></div>
                                             <p x-show="empty" class="pointer-events-none absolute inset-x-0 top-5 text-center text-[11px] font-medium text-gray-400">
                                                 {{ \App\Models\Business::DEFAULT_RECEIPT_FOOTER }}
                                             </p>
                                         </div>
                                     </div>
                                     <x-input-error :messages="$errors->get('receipt_footer')" class="mt-1" />
+                                </div>
+
+                                {{-- Which columns the A4 invoice's item table prints. A
+                                     distributor that gives no scheme or line discount
+                                     can leave those columns off. --}}
+                                <div>
+                                    <x-input-label value="Columns on the A4 invoice" />
+                                    <p class="text-xs text-gray-500">
+                                        Untick a column to leave it off the A4 invoice. S#, description, quantity and total
+                                        always print. The net bill and the till slip are not affected.
+                                    </p>
+                                    <input type="hidden" name="invoice_columns_sent" value="1">
+                                    <div class="mt-2 flex flex-wrap gap-2">
+                                        {{-- MRP beside the trade price is a distributor's column. --}}
+                                        @foreach (\Illuminate\Support\Arr::except(\App\Models\Business::INVOICE_COLUMNS, $business->sellsAtMrp() ? ['mrp'] : []) as $key => $label)
+                                            @php($on = old('invoice_columns_sent') ? in_array($key, old('invoice_columns', []), true) : $business->invoiceShows($key))
+                                            <label class="flex cursor-pointer items-center gap-2 rounded-md border border-gray-200 px-3 py-2 text-sm hover:border-gray-300">
+                                                <input type="checkbox" name="invoice_columns[]" value="{{ $key }}" @checked($on)
+                                                       class="rounded border-gray-300 text-emerald-700 focus:ring-emerald-600">
+                                                <span class="text-gray-900">{{ $key === 'tp_rate' && $business->sellsAtMrp() ? 'MRP' : $label }}</span>
+                                            </label>
+                                        @endforeach
+                                    </div>
+                                    <x-input-error :messages="$errors->get('invoice_columns')" class="mt-1" />
+                                </div>
+
+                                {{-- The salt under the brand on every bill: Amoxil, and
+                                     under it Amoxicillin. --}}
+                                <label class="flex items-start gap-3 rounded-md border border-gray-200 px-3 py-2">
+                                    <input type="hidden" name="bill_show_generic" value="0">
+                                    <input type="checkbox" name="bill_show_generic" value="1" @checked(old('bill_show_generic', $business->bill_show_generic))
+                                           class="mt-0.5 h-4 w-4 rounded border-gray-300 text-emerald-700 focus:ring-emerald-600">
+                                    <span>
+                                        <span class="block text-sm font-medium text-gray-900">Show generic name on bills</span>
+                                        <span class="block text-xs text-gray-500">Prints each product's generic name under its name, e.g. Amoxil, then Amoxicillin. On the A4 invoice, the net bill and the till slip. Products with no generic name print as before.</span>
+                                    </span>
+                                </label>
+
+                                {{-- The warranty the Drugs Act asks a distributor to give on
+                                     every invoice. Printed as typed, at the foot of the A4
+                                     invoice and the net bill; never on a till slip. --}}
+                                <div>
+                                    <x-input-label for="invoice_warranty" value="Warranty on A4 invoices" />
+                                    <p class="text-xs text-gray-500">
+                                        Printed at the foot of every A4 invoice, for example your Form 2A warranty under the
+                                        Drugs Act 1976 with the name of the person giving it. Leave empty to print none.
+                                    </p>
+                                    <textarea id="invoice_warranty" name="invoice_warranty" rows="5" maxlength="3000"
+                                              class="mt-2 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-emerald-600 focus:ring-emerald-600">{{ old('invoice_warranty', $business->invoice_warranty) }}</textarea>
+                                    <x-input-error :messages="$errors->get('invoice_warranty')" class="mt-1" />
                                 </div>
 
                                 {{-- How the till starts each bill. The counter can still
@@ -221,7 +288,7 @@
                                     <div class="mt-2 space-y-2">
                                         @foreach ([
                                             'pos_print' => ['Print', 'After saving, show the bill ready to print.', true],
-                                            'pos_net_bill' => ['Net ' . \App\Enums\ReceiptFormat::TRADE_DISCOUNT_PERCENT . '% bill', 'Show prices before the ' . \App\Enums\ReceiptFormat::TRADE_DISCOUNT_PERCENT . '% trade discount. The amount payable is the same.', \App\Enums\ReceiptFormat::NET_BILL_AVAILABLE],
+                                            'pos_net_bill' => ['Net ' . \App\Enums\ReceiptFormat::TRADE_DISCOUNT_PERCENT . '% bill', 'Show prices before the ' . \App\Enums\ReceiptFormat::TRADE_DISCOUNT_PERCENT . '% trade discount, for reference. The amount payable stays at trade price.', $business->offersNetBill()],
                                             'pos_balance' => ['Balance', 'After saving, show the customer\'s account.', true],
                                         ] as $switch => [$title, $does, $offered])
                                             @continue(! $offered)

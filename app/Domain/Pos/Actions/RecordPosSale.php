@@ -55,6 +55,7 @@ class RecordPosSale
         ?Money $discount = null,
         array $shownAs = [],
         ?BusinessPaymentMethod $via = null,
+        ?string $booker = null,
     ): PosBill {
         $date ??= $business->today();
         $discount ??= Money::zero();
@@ -68,7 +69,7 @@ class RecordPosSale
             $via = null;
         }
 
-        return DB::transaction(function () use ($business, $items, $received, $customer, $note, $by, $date, $discount, $shownAs, $via) {
+        return DB::transaction(function () use ($business, $items, $received, $customer, $note, $by, $date, $discount, $shownAs, $via, $booker) {
             ['lines' => $lines, 'total' => $total, 'cost' => $cost] = $this->lines->build($business, $items);
 
             $total = $total->minus($discount);
@@ -102,6 +103,7 @@ class RecordPosSale
                 // Its place in the day, which is what the reference shows.
                 'daily_no' => PosBill::nextDailyNo($business, $date, lock: true),
                 'customer_name' => $customer !== null && trim($customer) !== '' ? trim($customer) : null,
+                'booker' => $booker !== null && trim($booker) !== '' ? trim($booker) : null,
                 'total' => $total->toDecimal(),
                 'discount' => $discount->toDecimal(),
                 'received' => $received->toDecimal(),
@@ -132,7 +134,7 @@ class RecordPosSale
                     'unit_cost' => $line->unit_cost->toDecimal(),
                     'source_type' => $bill->getMorphClass(),
                     'source_id' => $bill->id,
-                    'note' => 'Sold on bill ' . $bill->reference(),
+                    'note' => 'Sold on bill '.$bill->reference(),
                     'created_by' => $by->id,
                 ]);
             }
@@ -177,7 +179,7 @@ class RecordPosSale
                     'margin' => $bill->margin()->toDecimal(),
                 ])
                 ->event('pos.sold')
-                ->log('Sale at POS ' . $bill->reference());
+                ->log('Sale at POS '.$bill->reference());
 
             return $bill->fresh('lines');
         });

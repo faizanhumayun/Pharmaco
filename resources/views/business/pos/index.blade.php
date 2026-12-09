@@ -33,7 +33,11 @@
     @push('head')
         <style>
             @media print {
-                @page { size: {{ $format->pageSize() }}; margin: {{ $format === \App\Enums\ReceiptFormat::A4 ? '14mm' : '3mm' }}; }
+                /* No page margin, so the browser has nowhere to print its own
+                   date, title and web address over the bill; the paper's
+                   margin is the slip's padding instead, repeated on every
+                   page of a long bill. */
+                @page { size: {{ $format->pageSize() }}; margin: 0; }
                 html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
                 /* The slip is moved to #print-sheet for the duration of the
                    print, so hiding is a matter of hiding body's other children
@@ -41,7 +45,9 @@
                    behind, and repeated the fixed overlay on every sheet. */
                 body > *:not(#print-sheet) { display: none !important; }
                 #print-sheet { display: block !important; }
-                #print-sheet .slip { width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; box-shadow: none !important; }
+                #print-sheet .slip { width: 100% !important; max-width: none !important; margin: 0 !important; box-shadow: none !important;
+                    padding: {{ $format === \App\Enums\ReceiptFormat::A4 ? '14mm' : '3mm' }} !important; box-sizing: border-box;
+                    -webkit-box-decoration-break: clone; box-decoration-break: clone; }
             }
         </style>
     @endpush
@@ -55,7 +61,7 @@
         @php($label = 'font-mono text-[11px] uppercase tracking-widest')
         <header class="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 bg-slate-900 px-4 py-3 text-white sm:px-6">
             <div class="flex items-center gap-3">
-                <span class="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-600 text-sm font-bold text-white">Rx</span>
+                <x-logo-mark tone="white" class="h-10 w-10" />
                 <div>
                     <p class="text-lg font-semibold leading-tight">{{ $business->name }}</p>
                     <p class="text-xs text-slate-400">POS · {{ auth()->user()->name }}</p>
@@ -109,7 +115,7 @@
                 </button>
                 {{-- Which bill to show, not what to charge: the net bill's
                      own total is this bill's total, to the paisa. --}}
-                @if (\App\Enums\ReceiptFormat::NET_BILL_AVAILABLE)
+                @if ($business->offersNetBill())
                 <button type="button" x-on:click="wantNet = ! wantNet"
                         :class="wantNet ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-slate-200'"
                         class="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold"
@@ -242,6 +248,9 @@
             <input type="hidden" name="discount" :value="Number(discount || 0).toFixed(2)">
             <input type="hidden" name="customer_name" :value="customer">
             <input type="hidden" name="customer_phone" :value="customerPhone">
+            @unless ($business->sellsAtMrp())
+                <input type="hidden" name="booker" :value="booker">
+            @endunless
             <input type="hidden" name="via" :value="via">
             <input type="hidden" name="preview" :value="wantPrint ? 1 : 0">
             <input type="hidden" name="balance" :value="wantBalance ? 1 : 0">
@@ -257,7 +266,7 @@
              both: the MRP on the pack, and the trade price it charges. --}}
         @php($cols = $business->sellsAtMrp()
             ? 'grid-cols-[minmax(9rem,1fr)_10rem_6rem_7rem_7rem_2rem]'
-            : 'grid-cols-[minmax(9rem,1fr)_10rem_6rem_6rem_7rem_7rem_2rem]')
+            : 'grid-cols-[minmax(9rem,1fr)_10rem_6rem_7rem_7rem_2rem]')
         <div class="till-panes grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,6.5fr)] sm:px-6">
 
             {{-- The shelf. --}}
@@ -324,9 +333,18 @@
                             <span class="{{ $label }} font-semibold text-emerald-700" x-show="onBill(p.id)" x-cloak>On bill</span>
                             <span x-show="! onBill(p.id)"></span>
 
+                            {{-- A distributor sells at the trade price, with the MRP
+                                 printed on the pack beside it; a pharmacy's price is
+                                 the MRP. --}}
                             <button type="button" x-on:click="ask(p)" class="text-right font-mono text-sm font-semibold tabular-nums"
-                                    :class="piecesHeld(p) > 0 ? 'text-slate-900' : 'text-slate-600'"
-                                    x-text="'Rs. ' + money(p.price)"></button>
+                                    :class="piecesHeld(p) > 0 ? 'text-slate-900' : 'text-slate-600'">
+                                @if ($business->sellsAtMrp())
+                                    <span x-text="'Rs. ' + money(p.price)"></span>
+                                @else
+                                    <span class="block" x-text="'TP ' + money(p.price)"></span>
+                                    <span class="block text-xs font-normal text-slate-500" x-text="p.mrp > 0 ? 'MRP ' + money(p.mrp) : 'No MRP'"></span>
+                                @endif
+                            </button>
 
                             <button type="button" x-on:click="ask(p)" class="text-right">
                                 <span x-show="piecesHeld(p) > 0" class="font-mono text-sm tabular-nums text-slate-600" x-text="stockLabel(p)"></span>
@@ -377,6 +395,20 @@
                                   : 'No account'"></span>
                         <span class="shrink-0 text-xs text-slate-500">▾</span>
                     </button>
+
+                    {{-- A distributor's order is booked by a salesman; his name
+                         goes on the A4 invoice. --}}
+                    @unless ($business->sellsAtMrp())
+                        <label class="flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-1.5 focus-within:border-emerald-700">
+                            <span class="{{ $label }} text-slate-500">Booker</span>
+                            <input x-model="booker" type="text" list="till-bookers" maxlength="80" autocomplete="off"
+                                   placeholder="Who booked it"
+                                   class="w-36 border-0 p-1 text-sm font-semibold text-slate-900 focus:ring-0">
+                            <datalist id="till-bookers">
+                                @foreach ($bookers as $name) <option value="{{ $name }}"></option> @endforeach
+                            </datalist>
+                        </label>
+                    @endunless
                 </div>
 
                 <div class="{{ $label }} {{ $cols }} grid shrink-0 items-center gap-3 border-y border-slate-200 bg-slate-50 px-4 py-2.5 text-slate-600">
@@ -385,8 +417,11 @@
                     @unless ($business->sellsAtMrp())
                         <span class="text-right">MRP</span>
                     @endunless
-                    <span class="text-right">Each</span>
-                    <span class="text-right">Pack price</span>
+                    {{-- The price of one piece: only where packs are opened. --}}
+                    @if ($business->sellsLoose())
+                        <span class="text-right">Each</span>
+                    @endif
+                    <span class="text-right">{{ $business->sellsAtMrp() ? 'Pack price' : 'T.P' }}</span>
                     <span class="text-right">Total</span>
                     <span></span>
                 </div>
@@ -429,6 +464,7 @@
                                       x-text="line.mrp > 0 ? money(line.mrp) : '—'"></span>
                             @endunless
 
+                            @if ($business->sellsLoose())
                             {{-- What one piece sells for, typed over like the pack
                                  price: change either, the other follows. A product
                                  sold singly has only its one price. --}}
@@ -447,6 +483,7 @@
                                     <span class="block text-right font-mono text-sm tabular-nums text-slate-400">—</span>
                                 </template>
                             </span>
+                            @endif
 
                             {{-- The price can be typed over; it only looks like a
                                  box once the pointer or the cursor is on it. --}}
@@ -1183,6 +1220,7 @@
                     },
                     received: '',
                     customer: '',
+                    booker: @json($editing ? ($editing->booker ?? '') : (session('booker') ?? '')),
                     saving: false,
 
                     // How the customer paid: '' is cash, otherwise a payment method id.
@@ -1206,7 +1244,7 @@
                     },
                     wantPrint: @js((bool) $business->pos_print),
                     wantBalance: @js((bool) $business->pos_balance),
-                    wantNet: @js(\App\Enums\ReceiptFormat::NET_BILL_AVAILABLE && ($editing ? (bool) $editing->as_net_bill : (bool) $business->pos_net_bill)),
+                    wantNet: @js($business->offersNetBill() && ($editing ? (bool) $editing->as_net_bill : (bool) $business->pos_net_bill)),
                     /** The line just added or topped up, held green briefly. */
                     flash: null,
                     flashTimer: null,

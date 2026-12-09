@@ -92,11 +92,19 @@ with no internet and nothing else to set up first.
 What it does: puts everything in `C:\Pharmaco`, creates the database as a
 Windows service (`PharmacoDB`), starts the application whenever the computer
 is on, runs the once-a-minute scheduler that sends the online copy, opens
-port 8080 on the Windows firewall for the shop's own network, and puts a
-**Pharmaco** shortcut on the desktop.
+port 8080 on the Windows firewall for the shop's own network, and puts
+**Pharmaco** and **Pharmaco Till** on the desktop and in the Start menu, with
+Pharmaco's icon (`shop/windows/Pharmaco.ico`).
 
-It also puts **Pharmaco Till (prints directly)** on the desktop when Chrome or
-Edge is installed. That opens the browser with `--kiosk-printing`, so pressing
+Both open Pharmaco in a window of its own: Edge or Chrome in app mode
+(`--app`), with no address bar or tabs and Pharmaco's icon on the taskbar. It
+is the same Laravel application underneath; each keeps a browser profile of
+its own (`C:\Pharmaco\app-browser`, `C:\Pharmaco\till-browser`). Other
+computers in the shop get the same window by installing the site as an app
+from the browser's menu (Apps → Install Pharmaco), which
+`public/manifest.webmanifest` makes possible.
+
+**Pharmaco Till** also starts the browser with `--kiosk-printing`, so pressing
 Print sends the slip straight to Windows' default printer with no preview —
 make the slip printer the default. It keeps a browser profile of its own
 (`C:\Pharmaco\till-browser`), so the first time it is opened it asks for the
@@ -143,9 +151,18 @@ installing another. MAMP must be started for Pharmaco to work.
 ### Other computers in the shop
 
 They open the address the installer printed, for example
-`http://192.168.1.20:8080`, in a browser — over the shop's own network, no
-internet needed. Give the main computer a fixed IP address on the router so
-that address does not change.
+`http://192.168.1.20:8080` — over the shop's own network, no internet needed.
+Give the main computer a fixed IP address on the router so that address does
+not change.
+
+For the same icon and window as the main computer, copy the kit to the other
+computer and double-click **Add Pharmaco to this computer**
+(`shop/windows/add-to-computer.ps1`). It asks for the main computer's
+address, checks Pharmaco answers there, and puts Pharmaco and Pharmaco Till
+shortcuts (browser in `--app` mode, Pharmaco's icon) on that person's desktop
+and Start menu. Nothing is installed and no administrator rights are needed.
+The browser's own "Install app" is not offered instead: Edge and Chrome allow
+it only on https or `localhost`.
 
 ### Updating
 

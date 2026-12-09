@@ -13,6 +13,11 @@ class StoreExpenseRequest extends FormRequest
 {
     public function authorize(): bool
     {
+        // Taking money out is the owner's to record, not an operator's.
+        if ($this->input('kind') === 'withdrawal') {
+            return $this->user()->can('viewLedger', $this->route('business'));
+        }
+
         return $this->user()->can('create', [DailyEntry::class, $this->route('business')]);
     }
 
@@ -31,10 +36,11 @@ class StoreExpenseRequest extends FormRequest
         return [
             'business_date' => array_values(array_filter([
                 'required', 'date',
-                'before_or_equal:' . $business->today()->toDateString(),
-                $earliest ? 'after_or_equal:' . $earliest->toDateString() : null,
+                'before_or_equal:'.$business->today()->toDateString(),
+                $earliest ? 'after_or_equal:'.$earliest->toDateString() : null,
             ])),
-            'category' => ['required', 'string', 'max:80'],
+            'kind' => ['nullable', 'in:expense,withdrawal'],
+            'category' => ['required_unless:kind,withdrawal', 'nullable', 'string', 'max:80'],
             'description' => ['nullable', 'string', 'max:255'],
             'amount' => ['required', 'string', 'regex:/^[\d,]*\.?\d*$/', 'not_in:0,0.00,0.0'],
         ];
@@ -50,7 +56,7 @@ class StoreExpenseRequest extends FormRequest
         return [
             'business_date.before_or_equal' => 'The date cannot be in the future.',
             'business_date.after_or_equal' => 'This day is closed, or is before the opening date. Reopen it first.',
-            'category.required' => 'Choose the expense head.',
+            'category.required_unless' => 'Choose the expense head.',
             'amount.not_in' => 'Enter the amount spent.',
             'amount.regex' => 'Enter a plain amount, for example 1500 or 1,500.00',
         ];

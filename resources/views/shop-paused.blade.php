@@ -14,6 +14,7 @@
     <meta http-equiv="refresh" content="30">
     <title>We are fixing an issue — {{ $shop ?? $name }}</title>
     @include('partials.pharmaco-fonts')
+    @include('partials.app-icons')
     @vite(['resources/css/app.css'])
 </head>
 <body class="pharmaco ph-paused">

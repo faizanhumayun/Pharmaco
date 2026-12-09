@@ -39,6 +39,11 @@ class ReportController extends Controller
 
         $table = $reports->build($report, $business, $from, $to, $request->user()->can('viewReports', $business));
 
+        // A bill opens only for someone who may open bills at all.
+        if (! $request->user()->can('sellAtPos', $business)) {
+            $table['rows'] = array_map(fn ($row) => array_merge($row, ['_links' => []]), $table['rows']);
+        }
+
         if ($request->query('export') === 'csv') {
             $this->authorize('exportReports', $business);
 
@@ -72,7 +77,20 @@ class ReportController extends Controller
         $from = $parse($request->query('from'), $today->copy()->startOfMonth());
         $to = $parse($request->query('to'), $today->copy());
 
-        return $from->gt($to) ? [$to, $from] : [$from, $to];
+        [$from, $to] = $from->gt($to) ? [$to, $from] : [$from, $to];
+
+        // Nothing happened before the business started, so the range does not
+        // pretend to cover those days.
+        $started = $business->opening_date
+            ? Carbon::createFromFormat('Y-m-d', $business->opening_date->toDateString(), $business->timezone)->startOfDay()
+            : null;
+
+        if ($started && $from->lt($started)) {
+            $from = $started->copy();
+            $to = $to->lt($from) ? $from->copy() : $to;
+        }
+
+        return [$from, $to];
     }
 
     private function csv(Business $business, string $report, array $table, Carbon $from, Carbon $to, bool $dated): StreamedResponse

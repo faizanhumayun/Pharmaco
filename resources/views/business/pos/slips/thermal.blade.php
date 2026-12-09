@@ -47,7 +47,10 @@
                         {{-- A long medicine name wraps onto its own lines rather than
                              squeezing the figures, which must stay readable. --}}
                         <td class="py-1 pr-1.5 leading-snug">
-                            @if ($row['first']) {{ $line->name }} @endif
+                            @if ($row['first'])
+                                {{ $line->name }}
+                                @if ($business->bill_show_generic && filled($line->product?->generic_name)) <span class="block text-[10px] italic">{{ $line->product->genericLabel() }}</span> @endif
+                            @endif
                             {{-- What the quantity counts, when it is not whole packs. --}}
                             @if ($row['unit'])
                                 <span class="block text-[10px] text-gray-600">{{ $row['unit'] }}</span>
@@ -108,5 +111,5 @@
     {{-- The business's own words, from Settings. Already cut down to line
          breaks, bullet points, bold, italic and underline (App\Support\SlipText).
          Bullets sit to the left; everything else is centred. --}}
-    <div class="mt-1 text-center text-[11px] font-medium leading-snug [&_ul]:list-disc [&_ul]:pl-4 [&_ul]:text-left [&_ol]:list-decimal [&_ol]:pl-4 [&_ol]:text-left">{!! $business->receiptFooter() !!}</div>
+    <div class="slip-words mt-1 text-center text-[11px] font-medium [&_ul]:list-disc [&_ul]:pl-4 [&_ul]:text-left [&_ol]:list-decimal [&_ol]:pl-4 [&_ol]:text-left">{!! $business->receiptFooter() !!}</div>
 </div>

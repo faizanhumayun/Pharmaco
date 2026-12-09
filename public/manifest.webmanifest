@@ -1,0 +1,13 @@
+{
+  "id": "/",
+  "name": "Pharmaco",
+  "short_name": "Pharmaco",
+  "description": "The books of the shop: till, stock, day closing and the ledger.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "icons": [
+    { "src": "/icons/pharmaco-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/pharmaco-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

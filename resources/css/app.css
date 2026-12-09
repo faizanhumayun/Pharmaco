@@ -28,9 +28,10 @@ tr[data-line-selected] > td:first-child { box-shadow: inset 4px 0 0 0 rgb(var(--
  *
  * 1. Everything is drawn a little smaller, rather than less of it being shown.
  *    Sizes across the product are in rem, so the one figure below scales the
- *    lot: 14px at 1280 wide, growing to the full 16px by about 1780.
+ *    lot: 15px at 1280 wide, growing to 17px by about 1780 (raised a pixel
+ *    across the range from 14 → 16, which read small at the counter).
  */
-html { font-size: clamp(14px, 0.4vw + 8.9px, 16px); }
+html { font-size: clamp(15px, 0.4vw + 9.9px, 17px); }
 
 /*
  * 2. On a short window the space between things is tightened: the headings
@@ -144,6 +145,11 @@ html { font-size: clamp(14px, 0.4vw + 8.9px, 16px); }
    pure black, in a plain thick face, a little larger and heavier. The screen
    shows it the same way, so what is seen is what prints.
    ========================================================================== */
+/* A business's own words on a bill (the footer): English and Urdu lines can
+   sit together, so each line runs in its own direction, Urdu right to left,
+   and Nastaliq stands taller than Latin type. */
+.slip-words { unicode-bidi: plaintext; line-height: 1.9; }
+
 .slip-thermal,
 .slip-thermal * {
   color: var(--slip-ink) !important;

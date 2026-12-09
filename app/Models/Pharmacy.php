@@ -15,7 +15,7 @@ class Pharmacy extends Model
 
     protected $fillable = [
         'business_id', 'name', 'code', 'account_id', 'credit_days',
-        'contact', 'phone', 'area', 'is_active',
+        'contact', 'phone', 'area', 'address', 'drug_licence_no', 'is_active',
     ];
 
     protected function casts(): array

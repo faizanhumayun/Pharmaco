@@ -14,12 +14,13 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Security code — {{ $name }}</title>
     @include('partials.pharmaco-fonts')
+    @include('partials.app-icons')
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="pharmaco">
     <div class="ph-login">
         <main class="ph-login__form">
-            <span class="ph-wordmark">{{ $name }}</span>
+            <span class="ph-wordmark"><x-logo-mark class="ph-wordmark__mark" />{{ $name }}</span>
 
             <div class="ph-login__body">
                 <div class="ph-login__intro">

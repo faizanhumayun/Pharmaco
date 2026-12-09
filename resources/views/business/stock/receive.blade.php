@@ -108,7 +108,7 @@
                                    x-on:keydown.arrow-down.prevent="move(1)" x-on:keydown.arrow-up.prevent="move(-1)"
                                    x-on:focus="$el.select()"
                                    x-on:keydown.enter.prevent="addHighlighted()" x-on:keydown.escape="query = ''"
-                                   placeholder="Search by brand or code"
+                                   placeholder="Search by brand, generic or code"
                                    class="block w-full rounded-lg border-2 border-emerald-700 py-3 pl-12 pr-16 text-base placeholder:text-slate-400 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-600/30 disabled:border-slate-300 disabled:bg-slate-50">
                             <span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded border border-slate-300 px-1.5 py-0.5 font-mono text-xs text-slate-500">F2</span>
                         </div>
@@ -138,6 +138,7 @@
                                  class="grid w-full grid-cols-[minmax(0,1fr)_auto_6rem_2.75rem] items-center gap-3 border-b border-slate-200 px-4 py-2.5 last:border-0">
                                 <button type="button" x-on:click="add(product)" class="min-w-0 text-left">
                                     <span class="block break-words text-base font-medium leading-snug text-slate-900" x-text="product.name"></span>
+                                    <span x-show="product.generic" x-cloak class="block truncate text-xs italic text-slate-600" x-text="product.generic"></span>
                                     <span class="block truncate font-mono text-xs text-slate-500" x-text="product.code || '—'"></span>
                                     {{-- Found by the search in another company's
                                          catalogue: the same goods, bought here this time. --}}
@@ -479,7 +480,7 @@
                            same medicine is bought wherever it is in stock, so
                            a product filed under one company can arrive from
                            another. Theirs first, then everyone else's. */
-                        const hit = p => p.name.toLowerCase().includes(q) || (p.code || '').toLowerCase().includes(q);
+                        const hit = p => p.name.toLowerCase().includes(q) || (p.code || '').toLowerCase().includes(q) || (p.generic || '').toLowerCase().includes(q);
                         const theirs = this.ofCompany.filter(hit);
                         const others = this.companyId
                             ? this.products.filter(p => ! this.ownProduct(p) && hit(p))

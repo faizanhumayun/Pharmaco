@@ -2,6 +2,7 @@
 
 namespace App\Domain\Pos;
 
+use App\Domain\Stock\BatchPicker;
 use App\Exceptions\LedgerException;
 use App\Models\Business;
 use App\Models\CompanyProduct;
@@ -17,12 +18,15 @@ use App\Support\Money;
  */
 class BillLines
 {
+    public function __construct(private readonly BatchPicker $batches) {}
+
     /**
      * @param  array<int, array{product_id: int, quantity?: int, loose?: int, unit_price?: string}>  $items
      * @param  array<int, string>  $knownCosts  unit cost by product id, for lines that were already on the bill
+     * @param  array<int, string|null>  $knownBatches  batch by product id, for lines that were already on the bill
      * @return array{lines: array<int, array<string, mixed>>, total: Money, cost: Money}
      */
-    public function build(Business $business, array $items, array $knownCosts = []): array
+    public function build(Business $business, array $items, array $knownCosts = [], array $knownBatches = []): array
     {
         if ($items === []) {
             throw new LedgerException('Add at least one item to the bill.');
@@ -32,6 +36,10 @@ class BillLines
             ->whereIn('id', array_column($items, 'product_id'))
             ->get()
             ->keyBy('id');
+
+        // The batch each line goes out of, for the invoice: kept where the line
+        // was already on the bill, picked from stock received otherwise.
+        $picked = $this->batches->for($business, array_diff($products->keys()->all(), array_keys($knownBatches)));
 
         $lines = [];
         $total = Money::zero();
@@ -87,6 +95,7 @@ class BillLines
                 'business_id' => $business->id,
                 'company_product_id' => $product->id,
                 'name' => $product->label(),
+                'batch_no' => array_key_exists($product->id, $knownBatches) ? $knownBatches[$product->id] : ($picked[$product->id] ?? null),
                 'quantity' => $quantity,
                 'loose_quantity' => $loose,
                 'units_per_pack' => $size,

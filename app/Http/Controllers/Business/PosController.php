@@ -3,19 +3,26 @@
 namespace App\Http\Controllers\Business;
 
 use App\Domain\Ledger\BalanceService;
+use App\Domain\Market\Outstanding;
 use App\Domain\Pos\Actions\RecordPosSale;
+use App\Domain\Products\ProductLabel;
+use App\Domain\Stock\ExpiryWatch;
 use App\Domain\Stock\StockLedger;
 use App\Enums\ReceiptFormat;
 use App\Exceptions\LedgerException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Business\StorePosSaleRequest;
 use App\Models\Business;
+use App\Models\BusinessPaymentMethod;
 use App\Models\CompanyProduct;
+use App\Models\LedgerEntry;
+use App\Models\Pharmacy;
 use App\Models\PosBill;
 use App\Support\Money;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -32,8 +39,8 @@ class PosController extends Controller
         Business $business,
         StockLedger $stock,
         BalanceService $balances,
-        \App\Domain\Stock\ExpiryWatch $expiry,
-    ): View|\Illuminate\Http\RedirectResponse {
+        ExpiryWatch $expiry,
+    ): View|RedirectResponse {
         $this->authorize('sellAtPos', $business);
 
         /*
@@ -76,10 +83,10 @@ class PosController extends Controller
                 // The list shows the name and, beside it, the type in a chip
                 // of its own. 'name' keeps the type in it: that is what goes
                 // on the bill and what the search reads.
-                'short' => \App\Domain\Products\ProductLabel::make($p->brand_name, $p->strength),
+                'short' => ProductLabel::make($p->brand_name, $p->strength),
                 'form' => ($form = trim((string) $p->dosage_form)) === ''
                     ? null
-                    : ($p->dosageForm()?->label() ?? \Illuminate\Support\Str::title(mb_strtolower($form))),
+                    : ($p->dosageForm()?->label() ?? Str::title(mb_strtolower($form))),
                 'code' => $p->code,
                 'company' => $p->company?->name,
                 // What this business sells at: the MRP for a pharmacy, the
@@ -114,13 +121,13 @@ class PosController extends Controller
          * wise — so the balance comes with the name. One query for all of
          * them, not one per customer.
          */
-        $owed = \App\Models\LedgerEntry::query()
+        $owed = LedgerEntry::query()
             ->where('business_id', $business->id)
             ->selectRaw('account_id, COALESCE(SUM(debit), 0) - COALESCE(SUM(credit), 0) as balance')
             ->groupBy('account_id')
             ->pluck('balance', 'account_id');
 
-        $customers = \App\Models\Pharmacy::forBusiness($business)
+        $customers = Pharmacy::forBusiness($business)
             ->where('is_active', true)
             ->orderBy('name')
             ->get()
@@ -135,6 +142,9 @@ class PosController extends Controller
 
         return view('business.pos.index', [
             'editing' => $editing,
+            // Names booked under before, offered as the booker is typed.
+            'bookers' => PosBill::forBusiness($business)->whereNotNull('booker')
+                ->distinct()->orderBy('booker')->limit(50)->pluck('booker'),
             // The bill as it stands, for the till to start from.
             'editingLines' => $editing?->lines->map(fn ($l) => [
                 'id' => $l->company_product_id,
@@ -144,7 +154,7 @@ class PosController extends Controller
             ])->values() ?? collect(),
             'customers' => $customers,
             // Ways of paying other than cash that this business has switched on.
-            'methods' => \App\Models\BusinessPaymentMethod::forBusiness($business)->active()->with('method')->get(),
+            'methods' => BusinessPaymentMethod::forBusiness($business)->active()->with('method')->get(),
             'saved' => $this->justSaved($business, $balances),
             'format' => $business->receiptFormat(),
             // Shown on the screen before the sale is saved, so the counter and
@@ -196,7 +206,7 @@ class PosController extends Controller
 
         $unpaid->load('returns');
 
-        $outstanding = app(\App\Domain\Market\Outstanding::class);
+        $outstanding = app(Outstanding::class);
         $collected = $outstanding->collectedByBill($business);
         $rows = [];
 
@@ -235,7 +245,7 @@ class PosController extends Controller
             return [];
         }
 
-        return \App\Models\Pharmacy::forBusiness($business)
+        return Pharmacy::forBusiness($business)
             ->whereIn('name', $names)
             ->pluck('id', 'name')
             ->all();
@@ -253,13 +263,14 @@ class PosController extends Controller
                 $request->user(),
                 discount: Money::of($request->string('discount')->toString() ?: '0'),
                 shownAs: [
-                    'net' => ReceiptFormat::NET_BILL_AVAILABLE && $request->boolean('net'),
+                    'net' => $business->offersNetBill() && $request->boolean('net'),
                     'print' => $request->boolean('preview'),
                     'balance' => $request->boolean('balance'),
                 ],
                 via: $request->filled('via')
-                    ? \App\Models\BusinessPaymentMethod::forBusiness($business)->active()->find($request->integer('via'))
+                    ? BusinessPaymentMethod::forBusiness($business)->active()->find($request->integer('via'))
                     : null,
+                booker: $request->input('booker'),
             );
         } catch (LedgerException $e) {
             throw ValidationException::withMessages(['items' => $e->getMessage()]);
@@ -269,7 +280,7 @@ class PosController extends Controller
         // number taken with the name goes on it. One already on file is
         // never overwritten from here.
         if ($request->filled('customer_phone') && $bill->pharmacy_id !== null) {
-            \App\Models\Pharmacy::forBusiness($business)
+            Pharmacy::forBusiness($business)
                 ->whereKey($bill->pharmacy_id)
                 ->where(fn ($q) => $q->whereNull('phone')->orWhere('phone', ''))
                 ->first()
@@ -285,11 +296,14 @@ class PosController extends Controller
         return redirect()
             ->route('businesses.pos.index', $business)
             ->with('status', "Bill {$bill->reference()} saved — Rs. {$bill->total->format()}.")
+            // A booker's orders are usually entered one after another: the
+            // next bill starts with the same name, to be changed or cleared.
+            ->with('booker', $bill->booker)
             ->with('saved_bill', [
                 'id' => $bill->id,
                 'print' => $request->boolean('preview'),
                 'balance' => $request->boolean('balance'),
-                'net' => ReceiptFormat::NET_BILL_AVAILABLE && $request->boolean('net'),
+                'net' => $business->offersNetBill() && $request->boolean('net'),
             ]);
     }
 
@@ -322,7 +336,7 @@ class PosController extends Controller
             'print' => (bool) $flash['print'],
             // Checked here too: a bill saved a moment before the net bill was
             // withdrawn would otherwise still be shown as one.
-            'net' => ReceiptFormat::NET_BILL_AVAILABLE && (bool) ($flash['net'] ?? false),
+            'net' => $business->offersNetBill() && (bool) ($flash['net'] ?? false),
             'account' => ($flash['balance'] ?? false) ? $this->accountFor($business, $bill, $balances) : null,
         ];
     }
@@ -341,7 +355,7 @@ class PosController extends Controller
             return null;
         }
 
-        $customer = \App\Models\Pharmacy::forBusiness($business)
+        $customer = Pharmacy::forBusiness($business)
             ->where('name', $bill->customer_name)
             ->with('account')
             ->first();
@@ -402,7 +416,7 @@ class PosController extends Controller
          * A net bill reopened as a plain one is a different document, and the
          * customer is holding the first.
          */
-        $net = ReceiptFormat::NET_BILL_AVAILABLE
+        $net = $business->offersNetBill()
             && ($request->has('net') ? $request->boolean('net') : $posBill->as_net_bill);
 
         // A sheet is addressed to somebody, and says what their account stands
@@ -411,7 +425,7 @@ class PosController extends Controller
         $owed = null;
 
         if (($format === ReceiptFormat::A4 || $net) && $posBill->customer_name !== null) {
-            $customer = \App\Models\Pharmacy::forBusiness($business)
+            $customer = Pharmacy::forBusiness($business)
                 ->where('name', $posBill->customer_name)
                 ->with('account')
                 ->first();

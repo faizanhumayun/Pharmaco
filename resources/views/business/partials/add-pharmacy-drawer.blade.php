@@ -47,6 +47,19 @@
             </div>
         </div>
 
+        {{-- Both printed under "Bill to" on the A4 invoice. --}}
+        <div>
+            <x-input-label for="pharmacy_address" value="Address" />
+            <x-text-input id="pharmacy_address" x-model="form.address" type="text" class="mt-1 block w-full"
+                          placeholder="Shop, market, town" maxlength="255" />
+        </div>
+
+        <div>
+            <x-input-label for="pharmacy_licence" value="Drug licence no." />
+            <x-text-input id="pharmacy_licence" x-model="form.drug_licence_no" type="text" class="mt-1 block w-full"
+                          placeholder="01-374-0006-1004839" maxlength="60" />
+        </div>
+
         <div>
             <x-input-label for="pharmacy_code" value="Code" />
             <x-text-input id="pharmacy_code" x-model="form.code" type="text" class="mt-1 block w-full"
@@ -80,7 +93,7 @@
         <script>
             function addPharmacy({ url, after }) {
                 return {
-                    form: { name: '', area: '', phone: '', contact: '', credit_days: '', code: '' },
+                    form: { name: '', area: '', phone: '', contact: '', credit_days: '', code: '', address: '', drug_licence_no: '' },
                     errors: {},
                     failed: '',
                     saving: false,
@@ -121,7 +134,7 @@
 
                             // Hand the new customer to whatever opened this.
                             window.dispatchEvent(new CustomEvent('pharmacy-added', { detail: pharmacy }));
-                            this.form = { name: '', area: '', phone: '', contact: '', credit_days: '', code: '' };
+                            this.form = { name: '', area: '', phone: '', contact: '', credit_days: '', code: '', address: '', drug_licence_no: '' };
                             this.$dispatch('close-drawer', 'add-pharmacy');
                         } finally {
                             this.saving = false;

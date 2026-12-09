@@ -2,10 +2,15 @@
 
 namespace App\Http\Controllers\Business;
 
+use App\Domain\Businesses\Actions\SetPaymentMethods;
 use App\Domain\Businesses\Actions\UpdateBusiness;
+use App\Enums\AccentColour;
 use App\Enums\ReceiptFormat;
 use App\Http\Controllers\Controller;
 use App\Models\Business;
+use App\Models\BusinessPaymentMethod;
+use App\Models\PaymentMethod;
+use App\Support\SlipText;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -34,8 +39,8 @@ class SettingsController extends Controller
             'section' => $this->section($request),
             'formats' => ReceiptFormat::cases(),
             // The platform's list, and which of it this business has on.
-            'paymentMethods' => \App\Models\PaymentMethod::query()->active()->orderBy('sort_order')->get()->groupBy('kind'),
-            'mine' => \App\Models\BusinessPaymentMethod::forBusiness($business)->get()->keyBy('payment_method_id'),
+            'paymentMethods' => PaymentMethod::query()->active()->orderBy('sort_order')->get()->groupBy('kind'),
+            'mine' => BusinessPaymentMethod::forBusiness($business)->get()->keyBy('payment_method_id'),
         ]);
     }
 
@@ -43,7 +48,7 @@ class SettingsController extends Controller
     public function paymentMethods(
         Request $request,
         Business $business,
-        \App\Domain\Businesses\Actions\SetPaymentMethods $action,
+        SetPaymentMethods $action,
     ): RedirectResponse {
         $this->authorize('configure', $business);
 
@@ -70,20 +75,34 @@ class SettingsController extends Controller
             'phone' => ['nullable', 'string', 'max:40'],
             'email' => ['nullable', 'email', 'max:160'],
             'ntn' => ['nullable', 'string', 'max:40'],
+            'drug_licence_no' => ['nullable', 'string', 'max:60'],
+            'drug_licence_expires_on' => ['nullable', 'date'],
+            'invoice_warranty' => ['nullable', 'string', 'max:3000'],
+            'invoice_columns' => ['nullable', 'array'],
+            'invoice_columns.*' => ['string', Rule::in(array_keys(Business::INVOICE_COLUMNS))],
             'receipt_format' => ['required', Rule::enum(ReceiptFormat::class)],
             'expiry_alert_months' => ['nullable', 'integer', 'min:1', 'max:36'],
-            'accent' => ['nullable', Rule::enum(\App\Enums\AccentColour::class)],
+            'accent' => ['nullable', Rule::enum(AccentColour::class)],
             'receipt_footer' => ['nullable', 'string', 'max:4000'],
             'pos_net_bill' => ['nullable', 'boolean'],
             'pos_print' => ['nullable', 'boolean'],
             'pos_balance' => ['nullable', 'boolean'],
+            'bill_show_generic' => ['nullable', 'boolean'],
         ]);
 
         // An unticked box sends nothing, and nothing means off.
         // Written in an editor: kept to line breaks, bold, italic and underline.
-        $data['receipt_footer'] = \App\Support\SlipText::clean($data['receipt_footer'] ?? null);
+        $data['receipt_footer'] = SlipText::clean($data['receipt_footer'] ?? null);
 
-        foreach (['pos_net_bill', 'pos_print', 'pos_balance'] as $switch) {
+        // The page lists the columns to show; what is kept is the ones not
+        // ticked. Only when the form carried the boxes at all, so a form
+        // without them does not hide every column.
+        if ($request->boolean('invoice_columns_sent')) {
+            $data['invoice_hidden_columns'] = array_values(array_diff(array_keys(Business::INVOICE_COLUMNS), $data['invoice_columns'] ?? []));
+        }
+        unset($data['invoice_columns']);
+
+        foreach (['pos_net_bill', 'pos_print', 'pos_balance', 'bill_show_generic'] as $switch) {
             $data[$switch] = $request->boolean($switch);
         }
 

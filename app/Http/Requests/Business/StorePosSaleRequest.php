@@ -29,6 +29,8 @@ class StorePosSaleRequest extends FormRequest
             'customer_name' => ['nullable', 'string', 'max:120'],
             // Taken at the till when a new customer is given credit.
             'customer_phone' => ['nullable', 'string', 'max:40'],
+            // Who booked the order: printed on the A4 invoice.
+            'booker' => ['nullable', 'string', 'max:80'],
             'note' => ['nullable', 'string', 'max:255'],
         ];
     }

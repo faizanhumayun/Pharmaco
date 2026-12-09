@@ -24,8 +24,20 @@
                     @if ($pharmacy->contact_person) <span>{{ $pharmacy->contact_person }}</span> @endif
                     <span>{{ $pharmacy->credit_days ? $pharmacy->credit_days . ' days credit' : 'No credit days set' }}</span>
                 </p>
+                @if ($pharmacy->address || $pharmacy->drug_licence_no)
+                    <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-500">
+                        @if ($pharmacy->address) <span>{{ $pharmacy->address }}</span> @endif
+                        @if ($pharmacy->drug_licence_no) <span>Licence <span class="font-mono text-xs text-gray-700">{{ $pharmacy->drug_licence_no }}</span></span> @endif
+                    </p>
+                @endif
             </div>
             <div class="flex items-center gap-2">
+                @can('configure', $business)
+                    <button type="button" x-data x-on:click="$dispatch('open-drawer', 'edit-pharmacy')"
+                            class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                        Edit details
+                    </button>
+                @endcan
                 @if ($open->isNotEmpty())
                     <button type="button" @disabled($dayClosed) x-data
                             x-on:click="$dispatch('collect-from', @js($collectable))"
@@ -245,4 +257,56 @@
 
         @include('business.collections.partials.collect')
     </div>
+    @can('configure', $business)
+        {{-- What prints under "Bill to", and how to reach them. The name stays:
+             bills and the ledger know the customer by it. --}}
+        <x-drawer name="edit-pharmacy" :show="$errors->hasAny(['address', 'drug_licence_no', 'area', 'phone', 'contact', 'credit_days', 'code'])" title="Edit {{ $pharmacy->name }}" subtitle="Address and licence print under Bill to on the A4 invoice.">
+            <form id="edit-pharmacy-form" method="POST" action="{{ route('businesses.pharmacies.update', [$business, $pharmacy]) }}" class="space-y-4">
+                @csrf
+                @method('PUT')
+                <div>
+                    <x-input-label for="e_address" value="Address" />
+                    <x-text-input id="e_address" name="address" type="text" class="mt-1 block w-full" maxlength="255"
+                                  :value="old('address', $pharmacy->address)" placeholder="Shop, market, town" />
+                    <x-input-error :messages="$errors->get('address')" class="mt-1" />
+                </div>
+                <div>
+                    <x-input-label for="e_licence" value="Drug licence no." />
+                    <x-text-input id="e_licence" name="drug_licence_no" type="text" class="mt-1 block w-full" maxlength="60"
+                                  :value="old('drug_licence_no', $pharmacy->drug_licence_no)" placeholder="01-374-0006-1004839" />
+                    <x-input-error :messages="$errors->get('drug_licence_no')" class="mt-1" />
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <x-input-label for="e_area" value="Area" />
+                        <x-text-input id="e_area" name="area" type="text" class="mt-1 block w-full" maxlength="120" :value="old('area', $pharmacy->area)" />
+                    </div>
+                    <div>
+                        <x-input-label for="e_phone" value="Phone" />
+                        <x-text-input id="e_phone" name="phone" type="text" class="mt-1 block w-full" maxlength="40" :value="old('phone', $pharmacy->phone)" />
+                    </div>
+                    <div>
+                        <x-input-label for="e_contact" value="Contact person" />
+                        <x-text-input id="e_contact" name="contact" type="text" class="mt-1 block w-full" maxlength="120" :value="old('contact', $pharmacy->contact)" />
+                    </div>
+                    <div>
+                        <x-input-label for="e_credit" value="Credit days" />
+                        <x-text-input id="e_credit" name="credit_days" type="number" min="0" max="365" class="mt-1 block w-full" :value="old('credit_days', $pharmacy->credit_days)" />
+                    </div>
+                </div>
+                <div>
+                    <x-input-label for="e_code" value="Code" />
+                    <x-text-input id="e_code" name="code" type="text" class="mt-1 block w-full" maxlength="40" :value="old('code', $pharmacy->code)" />
+                </div>
+            </form>
+            <x-slot name="footer">
+                <div class="flex items-center justify-end gap-3">
+                    <button type="button" x-on:click="$dispatch('close')"
+                            class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
+                    <button type="submit" form="edit-pharmacy-form"
+                            class="rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800">Save details</button>
+                </div>
+            </x-slot>
+        </x-drawer>
+    @endcan
 </x-workspace-layout>

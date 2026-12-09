@@ -118,7 +118,7 @@ class Reports
             ->withCount('lines')
             ->orderByDesc('business_date')->orderByDesc('id')
             ->get()
-            ->map(function (PosBill $bill) use ($collected) {
+            ->map(function (PosBill $bill) use ($collected, $business) {
                 $bill->setAttribute('collected', $collected[$bill->id] ?? Money::zero());
 
                 return [
@@ -135,6 +135,7 @@ class Reports
                     'cost' => $bill->cost,
                     'margin' => $bill->margin(),
                     'by' => $bill->creator?->name,
+                    '_links' => ['bill' => route('businesses.pos.bills.edit', [$business, $bill])],
                 ];
             })->all();
 
@@ -260,6 +261,7 @@ class Reports
                 'on_account' => $r->onAccount(),
                 'reason' => $r->reason ?? '',
                 'by' => $r->creator?->name,
+                '_links' => $r->bill ? ['bill' => route('businesses.pos.bills.edit', [$business, $r->bill])] : [],
             ])->all();
 
         return [

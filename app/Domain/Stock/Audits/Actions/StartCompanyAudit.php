@@ -40,11 +40,25 @@ class StartCompanyAudit
             return $open;
         }
 
+        if (! $company->is_active) {
+            throw new RuntimeException("{$company->name} is inactive. Count its products in the audit of the company whose rack they are on (Product found on the rack), or mark it as active again from Companies.");
+        }
+
         $products = CompanyProduct::forBusiness($business)->where('company_id', $company->id)->get();
         $pieces = $this->stock->piecesByProduct($business, null, $products->pluck('id')->all());
 
-        $sheet = $products->filter(fn (CompanyProduct $p) => (int) ($pieces[$p->id] ?? 0) !== 0
-            || ($includeEmpty && $p->is_active));
+        // A product of this company found on another company's rack, and on
+        // that audit while it is still open, is counted there: two open counts
+        // of one product would each apply its difference when approved.
+        $elsewhere = CompanyAuditItem::query()
+            ->whereIn('company_product_id', $products->pluck('id'))
+            ->whereHas('audit', fn ($q) => $q->where('business_id', $business->id)
+                ->whereIn('status', [CompanyAudit::COUNTING, CompanyAudit::SUBMITTED]))
+            ->pluck('company_product_id')
+            ->flip();
+
+        $sheet = $products->filter(fn (CompanyProduct $p) => ! $elsewhere->has($p->id)
+            && ((int) ($pieces[$p->id] ?? 0) !== 0 || ($includeEmpty && $p->is_active)));
 
         if ($sheet->isEmpty()) {
             throw new RuntimeException("The records hold no stock of {$company->name}. Tick \"Also list products with no stock\" to count its rack anyway.");

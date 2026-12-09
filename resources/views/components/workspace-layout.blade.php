@@ -1,9 +1,13 @@
-@props(['business', 'fill' => false])
+@props(['business', 'fill' => false, 'focus' => false])
 
 {{-- $fill: the page is the window, and scrolls inside itself rather than
      running off the bottom. For screens worked through rather than read —
      checking in a delivery, where the list and what you have ticked both need
-     to stay in sight. --}}
+     to stay in sight.
+
+     $focus: the page has the screen to itself, with no top bar: for work done
+     in one sitting, such as counting a company's rack. The page gives its own
+     way out. The banner of a read-only copy still shows. --}}
 
 @php
     $user = auth()->user();
@@ -82,17 +86,19 @@
 
         @include('partials.pharmaco-fonts')
         @include('partials.theme-script')
+        @include('partials.app-icons')
 
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
     <body class="side-{{ $business->business_type->value }} accent-{{ $business->accentColour()->value }} font-sans antialiased">
         <div @class(['bg-app', 'min-h-screen' => ! $fill, 'flex h-screen flex-col overflow-hidden' => $fill])>
             @include('partials.mirror-banner')
+            @unless ($focus)
             <header @class(['border-b border-gray-200 bg-white', 'shrink-0' => $fill])>
                 {{-- Identity row: which business you are inside, and its state. --}}
                 <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 pt-3 sm:px-6 lg:px-8">
                     <div class="flex min-w-0 items-center gap-3">
-                        <span class="rounded bg-emerald-700 px-2 py-1 text-sm font-bold text-white">Rx</span>
+                        <x-logo-mark class="h-9 w-9" />
                         <div class="min-w-0">
                             <div class="flex flex-wrap items-center gap-2">
                                 <h1 class="truncate text-base font-semibold text-gray-900">{{ $business->name }}</h1>
@@ -344,6 +350,7 @@
                     @endif
                 </nav>
             </header>
+            @endunless
 
             @isset($header)
                 <div class="border-b border-gray-200 bg-white">

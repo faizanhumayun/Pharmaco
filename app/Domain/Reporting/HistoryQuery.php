@@ -141,7 +141,8 @@ class HistoryQuery
                 'collections' => $type(TransactionType::Collection),
                 'company_payments' => $type(TransactionType::CompanyPayment),
 
-                'cash' => $running[AccountCode::Cash->value] ?? Money::zero(),
+                // Cash is cash, in the drawer or in the bank: one figure.
+                'cash' => ($running[AccountCode::Cash->value] ?? Money::zero())->plus($running[AccountCode::Bank->value] ?? Money::zero()),
                 'receivables' => $running[AccountCode::MarketReceivables->value] ?? Money::zero(),
                 'payables' => $running[AccountCode::CompanyPayables->value] ?? Money::zero(),
                 'stock' => $running[AccountCode::Stock->value] ?? Money::zero(),
@@ -187,7 +188,7 @@ class HistoryQuery
 
         return [
             'date' => $from->copy()->subDay(),
-            'cash' => $at(AccountCode::Cash),
+            'cash' => $at(AccountCode::Cash)->plus($at(AccountCode::Bank)),
             'receivables' => $at(AccountCode::MarketReceivables),
             'payables' => $at(AccountCode::CompanyPayables),
             'stock' => $at(AccountCode::Stock),

@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Enums\AccentColour;
 use App\Enums\BusinessRole;
 use App\Enums\BusinessStatus;
 use App\Enums\BusinessType;
+use App\Enums\ReceiptFormat;
 use App\Enums\StockUnit;
+use App\Support\SlipText;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -23,6 +26,7 @@ class Business extends Model
         'name', 'slug', 'business_type', 'status', 'currency', 'timezone', 'stock_unit',
         'receipt_format', 'accent', 'receipt_footer', 'pos_net_bill', 'pos_print', 'pos_balance', 'expiry_alert_months',
         'address', 'phone', 'email', 'ntn', 'notes', 'created_by',
+        'drug_licence_no', 'drug_licence_expires_on', 'invoice_warranty', 'invoice_hidden_columns', 'bill_show_generic',
     ];
 
     /**
@@ -35,8 +39,11 @@ class Business extends Model
         return [
             'business_type' => BusinessType::class,
             'stock_unit' => StockUnit::class,
-            'receipt_format' => \App\Enums\ReceiptFormat::class,
-            'accent' => \App\Enums\AccentColour::class,
+            'receipt_format' => ReceiptFormat::class,
+            'drug_licence_expires_on' => 'date',
+            'invoice_hidden_columns' => 'array',
+            'bill_show_generic' => 'boolean',
+            'accent' => AccentColour::class,
             'pos_net_bill' => 'boolean',
             'pos_print' => 'boolean',
             'pos_balance' => 'boolean',
@@ -47,7 +54,7 @@ class Business extends Model
     }
 
     /** Company stock audits: one company's rack counted in one go. */
-    public function companyAudits(): \Illuminate\Database\Eloquent\Relations\HasMany
+    public function companyAudits(): HasMany
     {
         return $this->hasMany(CompanyAudit::class);
     }
@@ -113,7 +120,7 @@ class Business extends Model
         return $this->isShopCopy() && ! ($this->shopMirror?->isOffice() ?? false);
     }
 
-    public function shopMirror(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    public function shopMirror(): BelongsTo
     {
         return $this->belongsTo(ShopMirror::class, 'mirror_id');
     }
@@ -285,7 +292,7 @@ class Business extends Model
     }
 
     /** The date beyond which a batch is not yet worth flagging. */
-    public function expiryHorizon(): ?\Illuminate\Support\Carbon
+    public function expiryHorizon(): ?Carbon
     {
         $months = $this->expiryAlertMonths();
 
@@ -293,9 +300,9 @@ class Business extends Model
     }
 
     /** The colour of this business's screens — its own choice, or the usual one. */
-    public function accentColour(): \App\Enums\AccentColour
+    public function accentColour(): AccentColour
     {
-        return $this->accent ?? \App\Enums\AccentColour::defaultFor($this->business_type);
+        return $this->accent ?? AccentColour::defaultFor($this->business_type);
     }
 
     /** The line a till slip ends on when the business has not written its own. */
@@ -308,13 +315,45 @@ class Business extends Model
      */
     public function receiptFooter(?string $usual = null): string
     {
-        return \App\Support\SlipText::clean($this->receipt_footer) ?? e($usual ?? self::DEFAULT_RECEIPT_FOOTER);
+        return SlipText::clean($this->receipt_footer) ?? e($usual ?? self::DEFAULT_RECEIPT_FOOTER);
+    }
+
+    /**
+     * The A4 invoice's columns that can be left off, in the order they print.
+     * S#, description, quantity and total are always there.
+     */
+    public const INVOICE_COLUMNS = [
+        'batch' => 'Batch no.',
+        'form' => 'Form',
+        'scheme' => 'Scheme (Schm)',
+        'mrp' => 'MRP',
+        'disc_rs' => 'Disc Rs',
+        'disc_pct' => 'Disc %',
+        'tp_rate' => 'T.P rate',
+        'rate' => 'Rate',
+    ];
+
+    /**
+     * Whether bills here can go out as a net bill: each item at its MRP less
+     * the trade discount, for the eye, with the bill itself at trade price.
+     * A distributor's document — a pharmacy sells at the MRP, so there is no
+     * trade price behind its bill to quote against.
+     */
+    public function offersNetBill(): bool
+    {
+        return ReceiptFormat::NET_BILL_AVAILABLE && ! $this->sellsAtMrp();
+    }
+
+    /** Whether the A4 invoice prints this optional column. */
+    public function invoiceShows(string $column): bool
+    {
+        return ! in_array($column, $this->invoice_hidden_columns ?? [], true);
     }
 
     /** What a bill prints on here — the choice made, or the usual one. */
-    public function receiptFormat(): \App\Enums\ReceiptFormat
+    public function receiptFormat(): ReceiptFormat
     {
-        return $this->receipt_format ?? \App\Enums\ReceiptFormat::defaultFor($this->business_type);
+        return $this->receipt_format ?? ReceiptFormat::defaultFor($this->business_type);
     }
 
     /** "Today" always means today in the business's own timezone, not the server's. */

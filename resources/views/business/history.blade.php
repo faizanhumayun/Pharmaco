@@ -19,6 +19,24 @@
     $cell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
     $th = 'px-3 py-2 align-bottom text-xs font-semibold uppercase tracking-wide text-gray-500';
     $tone = fn ($m, $base = 'text-gray-700') => $m->isNegative() ? 'text-red-700' : $base;
+
+    /*
+     * How a balance moved since the row above, coloured by what it means:
+     * more stock is good; more owed to companies, or more still to collect
+     * from the market, is not. Null when it did not move.
+     */
+    $upIsGood = ['stock' => true, 'payables' => false, 'receivables' => false];
+    $drift = function (string $key, $now, $before) use ($upIsGood) {
+        if (! array_key_exists($key, $upIsGood)) return null;
+        $delta = $now->minus($before);
+        if ($delta->isZero()) return null;
+        $up = $delta->isPositive();
+
+        return [
+            'text' => ($up ? '▲ ' : '▼ ') . $delta->absolute()->format(),
+            'class' => $up === $upIsGood[$key] ? 'text-emerald-700' : 'text-red-700',
+        ];
+    };
     $hasActivity = $rows !== [] && ! ($totals['sales']->isZero() && $totals['purchases']->isZero());
 
     // Progress is a change against the equivalent preceding range, not a raw total.
@@ -168,6 +186,12 @@
                 </div>
             </x-panel>
         @else
+            @if ($monthEnd)
+                <div class="mb-6">
+                    @include('business.partials.month-end-draw', ['draw' => $monthEnd])
+                </div>
+            @endif
+
             @if ($view === 'charts')
             {{--
                 Written for the owner, not the accountant: each chart is a question
@@ -292,11 +316,11 @@
             </x-panel>
 
             <x-panel title="Position"
-                     description="Closing balances at the end of each period, carried forward from the opening row. These are not totalled.">
+                     description="Closing balances at the end of each period, carried forward from the opening row. Under each, how it moved since the row above: green is good for the business (stock up, less to collect or to pay), red is not. These are not totalled.">
                 <table class="w-full divide-y divide-gray-200 text-sm">
                     <thead class="bg-gray-50">
                         <tr>
-                            @foreach (['Period', 'Cash', 'Receivables', 'Payables', 'Stock', 'Net position'] as $h)
+                            @foreach (['Period', 'Cash and bank', 'Receivables', 'Payables', 'Stock', 'Net position'] as $h)
                                 <th class="{{ $th }} {{ $loop->first ? 'text-left' : 'text-right' }}">{{ $h }}</th>
                             @endforeach
                         </tr>
@@ -358,11 +382,17 @@
                             </tr>
                         @endif
 
-                        @foreach ($rows as $row)
+                        @foreach ($rows as $i => $row)
                             <tr>
                                 <td class="whitespace-nowrap px-3 py-2 font-medium text-gray-900">{{ $row['label'] }}</td>
                                 @foreach (['cash', 'receivables', 'payables', 'stock'] as $k)
-                                    <td class="{{ $cell }} {{ $tone($row[$k]) }}">{{ $row[$k]->format() }}</td>
+                                    <td class="{{ $cell }} align-top {{ $tone($row[$k]) }}">
+                                        {{ $row[$k]->format() }}
+                                        {{-- Against the period before; the first against the opening row. --}}
+                                        @if ($m = $drift($k, $row[$k], ($i === 0 ? $opening : $rows[$i - 1])[$k]))
+                                            <span class="block text-xs font-semibold {{ $m['class'] }}">{{ $m['text'] }}</span>
+                                        @endif
+                                    </td>
                                 @endforeach
                                 <td class="{{ $cell }} {{ $tone($row['net_position'], 'text-gray-900') }}">
                                     {{ $row['net_position']->format() }}

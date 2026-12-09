@@ -69,6 +69,8 @@ class DailyClosingCalculator
 
             'collections' => $this->movementByType($business, $date, [TransactionType::Collection]),
             'company_payments' => $this->movementByType($business, $date, [TransactionType::CompanyPayment]),
+            // Cash the owner took out: not an expense, but it leaves the drawer.
+            'owner_drawing' => $this->movementByType($business, $date, [TransactionType::OwnerDrawing]),
             'credit_sales' => $this->movementByType($business, $date, [TransactionType::SaleCredit]),
             'cash_sales' => $this->movementByType($business, $date, [TransactionType::SaleCash]),
 
@@ -160,7 +162,7 @@ class DailyClosingCalculator
      * lands on the first open day and that day carries the reduction — the
      * same place the balances take it.
      *
-     * @param array<int, TransactionType> $types
+     * @param  array<int, TransactionType>  $types
      */
     private function movementByType(Business $business, Carbon $date, array $types): Money
     {

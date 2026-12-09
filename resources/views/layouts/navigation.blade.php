@@ -6,7 +6,7 @@
             <div class="flex">
                 <div class="flex shrink-0 items-center">
                     <a href="{{ route('dashboard') }}" class="flex items-center gap-2">
-                        <span class="rounded bg-emerald-700 px-2 py-1 text-sm font-bold text-white">Rx</span>
+                        <x-logo-mark class="h-8 w-8" />
                         <span class="text-sm font-semibold text-gray-900">Pharmaco</span>
                         @if ($user?->isPlatformAdmin())
                             <span class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-gray-600">Back office</span>

@@ -132,7 +132,9 @@ STEP 4  The other computers in the shop
  1. In the router, give the main Mac a fixed IP address, so the address
     from Step 2 never changes.
  2. On each other computer (Windows or Mac), open that address in Chrome
-    or Edge, for example http://192.168.1.20:8080, and bookmark it.
+    or Edge, for example http://192.168.1.20:8080. Then, for its own
+    window and icon: the browser's menu -> Apps (Chrome: Cast, save and
+    share) -> Install Pharmaco.
  3. Nothing is installed on them, and they need no internet, only the
     shop's network.
  4. On each computer, click "Name this device" at the top of the screen

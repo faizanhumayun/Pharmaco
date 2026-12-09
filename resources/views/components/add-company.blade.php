@@ -30,7 +30,7 @@
      x-show="showing" x-cloak x-on:keydown.escape.window="close()"
      class="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-gray-900/50 p-4"
      role="dialog" aria-modal="true" aria-label="Add a company">
-    <div class="my-auto w-full max-w-md rounded-xl bg-white shadow-xl" x-on:click.outside="close()">
+    <div class="my-auto w-full max-w-md rounded-xl bg-white shadow-xl" x-on:click.outside="clickedAway($event)">
         <div class="border-b border-gray-200 px-5 py-4">
             <h2 class="text-lg font-semibold text-gray-900">Add a company</h2>
             <p class="text-sm text-gray-500">It gets its own ledger under Company Payables.</p>
@@ -118,6 +118,20 @@
                         this.added = null;
                         this.showing = true;
                         this.$nextTick(() => this.$refs.name?.focus());
+                    },
+
+                    /* A click outside the box closes it, except one in a dropdown
+                       list or a calendar (drawn at the foot of the page, so outside
+                       the box by position only) or in another window on top. */
+                    clickedAway(event) {
+                        const target = event.target;
+
+                        if (target.closest?.('[data-kebab-wrap], [data-date-wrap]')) return;
+
+                        const dialog = target.closest?.('[role="dialog"]');
+                        if (dialog && dialog !== this.$root) return;
+
+                        this.close();
                     },
 
                     close() {

@@ -3,7 +3,6 @@
 use App\Domain\Ledger\PostingLine;
 use App\Enums\AccountCode;
 use App\Enums\TransactionType;
-use App\Models\Business;
 
 it('renders the chart of accounts with derived balances', function () {
     [$business, $user] = ledgerBusiness();
@@ -17,8 +16,8 @@ it('renders the chart of accounts with derived balances', function () {
         ->get(route('businesses.ledger', $business))
         ->assertOk()
         ->assertSee('15,093.00')
-        // The one check, in the page's plain wording.
-        ->assertSee('✓ Accounts are balanced', escape: false)
+        // No warning: the books agree (the "balanced" note itself was taken off the page).
+        ->assertDontSee('The accounts do not balance')
         ->assertSee('Cash in Hand');
 });
 

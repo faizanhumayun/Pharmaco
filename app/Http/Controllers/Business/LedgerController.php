@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Business;
 
 use App\Domain\Ledger\BalanceService;
+use App\Domain\Reporting\HistoryQuery;
 use App\Http\Controllers\Controller;
 use App\Models\Account;
 use App\Models\Business;
@@ -23,7 +24,7 @@ use Illuminate\Support\Carbon;
  */
 class LedgerController extends Controller
 {
-    public function index(Request $request, Business $business, BalanceService $balances): View
+    public function index(Request $request, Business $business, BalanceService $balances, HistoryQuery $history): View
     {
         // The ledger shows the whole position, so it follows the same rule as
         // the dashboard's position band: owners and the App Owner, not operators.
@@ -75,7 +76,47 @@ class LedgerController extends Controller
         $dayBefore = $asAt->copy()->subDay();
         $comparable = ! $business->opening_date || $dayBefore->greaterThanOrEqualTo(Carbon::parse($business->opening_date->toDateString()));
 
+        /*
+         * Over time: the standing at the end of each day, week or month in a
+         * range, newest first, so how the business got here can be read down
+         * a column. By default the fourteen days up to the day shown, or the
+         * last twelve months. Never earlier than the day after opening.
+         */
+        $by = in_array($request->query('by'), array_keys(self::GROUPS), true) ? $request->query('by') : 'day';
+        $today = Carbon::parse($business->today()->toDateString());
+        $date = function (string $key) use ($request) {
+            try {
+                return $request->filled($key) ? Carbon::createFromFormat('Y-m-d', (string) $request->query($key))->startOfDay() : null;
+            } catch (\Throwable) {
+                return null;
+            }
+        };
+
+        // One filter for the page: the range ends on the day the position is read at.
+        $to = $asAt->copy();
+        $from = $date('from') ?? match ($by) {
+            'month' => $to->copy()->subMonthsNoOverflow(11)->startOfMonth(),
+            'week' => $to->copy()->subWeeks(11)->startOfWeek(),
+            default => $to->copy()->subDays(self::DAYS - 1),
+        };
+        [$from, $to] = $from->greaterThan($to) ? [$to, $from] : [$from, $to];
+
+        $firstDay = $business->opening_date ? Carbon::parse($business->opening_date->toDateString())->addDay() : null;
+
+        if ($firstDay && $from->lessThan($firstDay)) {
+            $from = $firstDay->greaterThan($to) ? $to->copy() : $firstDay;
+        }
+
+        $over = $history->build($business, $from, $to, $by);
+
         return view('business.ledger.index', [
+            'days' => array_reverse($over['rows']),
+            'daysOpening' => $over['opening'],
+            'daysFrom' => $from,
+            'daysTo' => $to,
+            'daysBy' => $by,
+            'groups' => self::GROUPS,
+            'rangeAsked' => $request->hasAny(['from', 'to', 'by']),
             'compareDate' => $comparable ? $dayBefore : null,
             'balancesBefore' => $comparable ? $balances->all($business, $dayBefore) : null,
             'positionBefore' => $comparable ? $balances->position($business, $dayBefore) : null,
@@ -95,6 +136,11 @@ class LedgerController extends Controller
             'dateQuery' => $at === 'today' ? [] : ['as_at' => $asAt->toDateString()],
         ]);
     }
+
+    /** How many days the table shows by default, ending on the day shown. */
+    private const DAYS = 14;
+
+    private const GROUPS = ['day' => 'Daily', 'week' => 'Weekly', 'month' => 'Monthly'];
 
     /** Points in time an owner asks about, rather than a date picker alone. */
     private const POINTS = [
@@ -116,13 +162,14 @@ class LedgerController extends Controller
         $today = Carbon::parse($business->today()->toDateString());
 
         $at = $request->string('at')->toString();
-        $at = array_key_exists($at, self::POINTS) ? $at : ($request->filled('as_at') ? 'custom' : 'today');
+        $at = array_key_exists($at, self::POINTS) ? $at : ($request->filled('as_at') || $request->filled('to') ? 'custom' : 'today');
 
         $date = match ($at) {
             'yesterday' => $today->copy()->subDay(),
             'last_month' => $today->copy()->subMonthNoOverflow()->endOfMonth()->startOfDay(),
             'opening' => $business->opening_date ? Carbon::parse($business->opening_date->toDateString()) : $today,
-            'custom' => $request->date('as_at') ? Carbon::parse($request->date('as_at')->toDateString()) : $today,
+            // The one filter's To date is the day the position is read at.
+            'custom' => ($picked = $request->date('to') ?? $request->date('as_at')) ? Carbon::parse($picked->toDateString()) : $today,
             default => $today,
         };
 

@@ -8,6 +8,17 @@
     </x-slot>
 
     <div class="w-full space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+        @can('viewLedger', $business)
+            <a href="{{ route('businesses.ledger', $business) }}"
+               class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-4 hover:bg-emerald-100 sm:px-6">
+                <span>
+                    <span class="block font-semibold text-emerald-900">Business standing</span>
+                    <span class="mt-1 block text-sm text-emerald-800">What the business owns and owes on any day: cash in hand, stock value, pending from market, payable to companies and net position, with each day side by side.</span>
+                </span>
+                <span class="text-sm font-semibold text-emerald-800">Open →</span>
+            </a>
+        @endcan
+
         @foreach ($groups as $group => $reports)
             <x-panel :title="$group">
                 {{-- Hairlines drawn by the cells themselves, so a row that is one

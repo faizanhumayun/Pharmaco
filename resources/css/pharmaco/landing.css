@@ -14,7 +14,8 @@
 /* Header and footer */
 .ph-header { border-bottom: 1px solid var(--line); }
 .ph-header__inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 32px; padding-top: 16px; padding-bottom: 16px; }
-.ph-wordmark { font-family: var(--font-display); font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; text-decoration: none; }
+.ph-wordmark { display: inline-flex; align-items: center; gap: 10px; font-family: var(--font-display); font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; text-decoration: none; }
+.ph-wordmark__mark { width: 34px; height: 34px; }
 .ph-wordmark--small { font-size: 22px; line-height: 28px; }
 .ph-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 32px; }
 .ph-nav a:not(.ph-button) { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; line-height: 20px; font-weight: 500; text-decoration: none; }

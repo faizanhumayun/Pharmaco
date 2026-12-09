@@ -20,15 +20,18 @@
     <div class="w-full space-y-4 px-4 py-8 sm:px-6 lg:px-8">
         <div class="flex flex-wrap items-end justify-between gap-4">
             @if ($meta['dated'])
+                @php($started = $business->opening_date)
                 <x-filter-bar submit="Show">
                     <div>
                         <x-input-label for="from" value="From" />
                         <input id="from" type="date" name="from" value="{{ $from->toDateString() }}"
+                               @if ($started) min="{{ $started->toDateString() }}" @endif
                                class="mt-1 rounded-md border-gray-300 text-sm shadow-sm focus:border-emerald-600 focus:ring-emerald-600">
                     </div>
                     <div>
                         <x-input-label for="to" value="To" />
                         <input id="to" type="date" name="to" value="{{ $to->toDateString() }}"
+                               @if ($started) min="{{ $started->toDateString() }}" @endif
                                class="mt-1 rounded-md border-gray-300 text-sm shadow-sm focus:border-emerald-600 focus:ring-emerald-600">
                     </div>
                     @php($today = $business->today())
@@ -36,11 +39,16 @@
                         'Today' => [$today, $today],
                         'This month' => [$today->copy()->startOfMonth(), $today],
                         'Last month' => [$today->copy()->subMonthNoOverflow()->startOfMonth(), $today->copy()->subMonthNoOverflow()->endOfMonth()],
-                    ] as $label => [$a, $b])
+                    ] + ($started ? ['Since start' => [$started, $today]] : []) as $label => [$a, $b])
                         <a href="{{ route('businesses.reports.show', [$business, $key, 'from' => $a->toDateString(), 'to' => $b->toDateString()]) }}"
                            class="rounded-md px-2 py-2 text-sm font-medium text-emerald-700 hover:underline">{{ $label }}</a>
                     @endforeach
-                    <x-slot name="count">{{ number_format(count($table['rows'])) }} {{ Str::plural('row', count($table['rows'])) }}</x-slot>
+                    <x-slot name="count">
+                        {{ number_format(count($table['rows'])) }} {{ Str::plural('row', count($table['rows'])) }}
+                        @if ($started)
+                            · Business started on <span class="font-medium text-gray-700">{{ $started->format('j M Y') }}</span>, so there is nothing before that date.
+                        @endif
+                    </x-slot>
                 </x-filter-bar>
             @else
                 <p class="text-sm text-gray-500">Current position as at {{ $business->today()->format('j F Y') }}.</p>
@@ -65,7 +73,12 @@
                             <tr class="hover:bg-gray-50">
                                 @foreach ($table['columns'] as $column)
                                     <td class="px-3 py-2 {{ $column['type'] === 'text' ? 'text-gray-900' : 'whitespace-nowrap text-right font-mono tabular-nums text-gray-900' }} {{ $loop->first ? 'font-medium sm:pl-6' : '' }} {{ $loop->last ? 'sm:pr-6' : '' }}">
-                                        {{ $show($row[$column['key']] ?? '', $column['type']) }}
+                                        @if (! empty($row['_links'][$column['key']]))
+                                            <a href="{{ $row['_links'][$column['key']] }}" target="_blank" rel="noopener"
+                                               class="font-medium text-emerald-700 hover:underline" title="Open this bill in a new tab">{{ $show($row[$column['key']] ?? '', $column['type']) }}</a>
+                                        @else
+                                            {{ $show($row[$column['key']] ?? '', $column['type']) }}
+                                        @endif
                                     </td>
                                 @endforeach
                             </tr>

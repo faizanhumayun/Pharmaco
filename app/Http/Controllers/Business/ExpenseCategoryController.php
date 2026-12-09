@@ -2,17 +2,17 @@
 
 namespace App\Http\Controllers\Business;
 
-use App\Domain\Expenses\Actions\CreateExpenseCategory;
-use Illuminate\Validation\ValidationException;
-use Illuminate\Support\Carbon;
-use App\Http\Requests\Business\StoreExpenseRequest;
-use App\Exceptions\LedgerException;
 use App\Domain\Expenses\Actions\AddExpenseToDay;
+use App\Domain\Expenses\Actions\AddOwnerWithdrawal;
+use App\Domain\Expenses\Actions\CreateExpenseCategory;
 use App\Domain\Ledger\BalanceService;
+use App\Enums\DocumentStatus;
+use App\Exceptions\LedgerException;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Business\StoreExpenseRequest;
 use App\Models\Business;
-use App\Models\ExpenseCategory;
 use App\Models\DailyEntry;
+use App\Models\ExpenseCategory;
 use App\Models\ExpenseLine;
 use App\Models\LedgerEntry;
 use App\Support\Money;
@@ -20,6 +20,9 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The spending side of CompanyController, in the same shape.
@@ -30,7 +33,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 class ExpenseCategoryController extends Controller
 {
     /** A page of an in-memory list, with the page links the rest of the app has. */
-    private function paginate(\Illuminate\Support\Collection $rows, Request $request, int $perPage = 50): LengthAwarePaginator
+    private function paginate(Collection $rows, Request $request, int $perPage = 50): LengthAwarePaginator
     {
         $page = max(1, (int) $request->integer('page', 1));
 
@@ -75,7 +78,6 @@ class ExpenseCategoryController extends Controller
 
         $shownTotal = Money::of((clone $expenses)->sum('amount'));
 
-
         /*
          * Per-head totals. Once heads have ledgers of their own, the ledger is
          * the authority. Until then every head shares the one expenses account
@@ -93,7 +95,7 @@ class ExpenseCategoryController extends Controller
             $c->id => Money::of(ExpenseLine::query()
                 ->where('expense_category_id', $c->id)
                 ->whereHas('dailyEntry', fn ($q) => $inRange($q)
-                    ->where('status', \App\Enums\DocumentStatus::Posted->value))
+                    ->where('status', DocumentStatus::Posted->value))
                 ->sum('amount')),
         ]);
 
@@ -205,8 +207,29 @@ class ExpenseCategoryController extends Controller
      * One expense, added to the day it belongs to — as if typed on that
      * day's entry. See AddExpenseToDay.
      */
-    public function storeExpense(StoreExpenseRequest $request, Business $business, AddExpenseToDay $action): RedirectResponse
+    public function storeExpense(StoreExpenseRequest $request, Business $business, AddExpenseToDay $action, AddOwnerWithdrawal $withdrawal): RedirectResponse
     {
+        // Cash the owner takes out: beside the expenses on screen, but not an
+        // expense in the books, so the profit is not reduced by it.
+        if ($request->input('kind') === 'withdrawal') {
+            $amount = Money::of($request->string('amount')->toString());
+
+            try {
+                $entry = $withdrawal->handle(
+                    $business,
+                    Carbon::parse($request->string('business_date')->toString()),
+                    $amount,
+                    $request->input('description'),
+                    $request->user(),
+                );
+            } catch (LedgerException $e) {
+                throw ValidationException::withMessages(['business_date' => $e->getMessage()]);
+            }
+
+            return back()->with('status', 'Owner withdrawal of Rs. '.$amount->format().' recorded on '
+                .$entry->business_date->format('D d M Y').'. Cash is down by it; profit is not.');
+        }
+
         try {
             $entry = $action->handle(
                 $business,
@@ -221,9 +244,9 @@ class ExpenseCategoryController extends Controller
         }
 
         return back()->with('status',
-            'Rs. ' . Money::of($request->string('amount')->toString())->format() . ' added to '
-            . $entry->business_date->format('D d M Y') . "'s entry"
-            . ($entry->isEditable() ? ' (still a draft).' : ' and posted.'));
+            'Rs. '.Money::of($request->string('amount')->toString())->format().' added to '
+            .$entry->business_date->format('D d M Y')."'s entry"
+            .($entry->isEditable() ? ' (still a draft).' : ' and posted.'));
     }
 
     public function store(Request $request, Business $business, CreateExpenseCategory $action): RedirectResponse

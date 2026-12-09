@@ -2,12 +2,16 @@
 
 namespace App\Http\Controllers\Business;
 
+use App\Domain\Stock\Audits\Actions\AddAuditItem;
 use App\Domain\Stock\Audits\Actions\CountAuditItem;
 use App\Domain\Stock\Audits\Actions\DecideCompanyAudit;
+use App\Domain\Stock\Audits\Actions\RemoveAuditItem;
 use App\Domain\Stock\Audits\Actions\StartCompanyAudit;
 use App\Domain\Stock\Audits\CompanyAuditReport;
 use App\Domain\Stock\Audits\CompanyAuditSchedule;
 use App\Domain\Stock\StockLedger;
+use App\Enums\DosageForm;
+use App\Exceptions\LedgerException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Business\CountAuditItemRequest;
 use App\Models\Business;
@@ -118,18 +122,28 @@ class CompanyAuditController extends Controller
                 'rows' => $rows->map(fn ($r) => $this->rowPayload($business, $companyAudit, $r))->values(),
                 'totals' => $this->totalsPayload($report->summary($companyAudit, $rows)),
                 'canEditProducts' => request()->user()->can('editProducts', $business),
-                // The company's other products, for one found on the rack that
-                // the sheet does not list.
+                // Every product the sheet does not list, of any company, for one
+                // found on the rack: a product tagged to the wrong company is
+                // still on this shelf, and searching only this company's list
+                // is how it gets entered a second time. This company's first.
                 'catalogue' => CompanyProduct::forBusiness($business)
-                    ->where('company_id', $companyAudit->company_id)
                     ->whereNotIn('id', $companyAudit->items()->select('company_product_id'))
+                    ->with('company:id,name')
+                    ->orderByRaw('company_id = ? desc', [$companyAudit->company_id])
                     ->orderBy('brand_name')
                     ->get()
-                    ->map(fn (CompanyProduct $p) => ['id' => $p->id, 'name' => $p->label(), 'code' => $p->code, 'active' => (bool) $p->is_active])
+                    ->map(fn (CompanyProduct $p) => [
+                        'id' => $p->id,
+                        'name' => $p->label(),
+                        'code' => $p->code,
+                        'active' => (bool) $p->is_active,
+                        // Named only when it is not this audit's company.
+                        'company' => $p->company_id === $companyAudit->company_id ? null : $p->company?->name,
+                    ])
                     ->values(),
                 'addUrl' => route('businesses.company-audits.add-item', [$business, $companyAudit]),
                 // The types a product can be, as Add product offers them.
-                'forms' => array_map(fn (\App\Enums\DosageForm $f) => $f->label(), \App\Enums\DosageForm::cases()),
+                'forms' => array_map(fn (DosageForm $f) => $f->label(), DosageForm::cases()),
             ]);
         }
 
@@ -168,7 +182,7 @@ class CompanyAuditController extends Controller
 
         try {
             $action->handle($companyAudit, $companyAuditItem, $data, $request->user());
-        } catch (RuntimeException|\App\Exceptions\LedgerException $e) {
+        } catch (RuntimeException|LedgerException $e) {
             throw ValidationException::withMessages(['count' => $e->getMessage()]);
         }
 
@@ -186,7 +200,7 @@ class CompanyAuditController extends Controller
     }
 
     /** A product found on the rack, onto the sheet. Answered as JSON with its line. */
-    public function addItem(Request $request, Business $business, CompanyAudit $companyAudit, \App\Domain\Stock\Audits\Actions\AddAuditItem $action, CompanyAuditReport $report): JsonResponse
+    public function addItem(Request $request, Business $business, CompanyAudit $companyAudit, AddAuditItem $action, CompanyAuditReport $report): JsonResponse
     {
         $this->authorize('verifyStock', $business);
         abort_if($companyAudit->business_id !== $business->id, 404);
@@ -213,7 +227,7 @@ class CompanyAuditController extends Controller
     }
 
     /** A line with nothing in the records, off the sheet. Answered as JSON. */
-    public function removeItem(Request $request, Business $business, CompanyAudit $companyAudit, CompanyAuditItem $companyAuditItem, \App\Domain\Stock\Audits\Actions\RemoveAuditItem $action, CompanyAuditReport $report): JsonResponse
+    public function removeItem(Request $request, Business $business, CompanyAudit $companyAudit, CompanyAuditItem $companyAuditItem, RemoveAuditItem $action, CompanyAuditReport $report): JsonResponse
     {
         $this->authorize('verifyStock', $business);
         abort_if($companyAudit->business_id !== $business->id, 404);
@@ -279,6 +293,8 @@ class CompanyAuditController extends Controller
             'url' => route('businesses.company-audits.count', [$business, $audit, $r['item']]),
             'remove_url' => route('businesses.company-audits.remove-item', [$business, $audit, $r['item']]),
             'name' => $p->label(),
+            // Found on this rack but listed under another company: said so on the line.
+            'company' => $p->company_id === $audit->company_id ? null : $p->company?->name,
             'pack' => $p->pack_size,
             'per' => $r['per'],
             'noun' => $p->pieceNoun(),
@@ -314,7 +330,7 @@ class CompanyAuditController extends Controller
     }
 
     /** "31 packs" and "8 loose tablets", for two lines; loose is null when there is none. */
-    private function split(\App\Models\CompanyProduct $p, ?int $pieces, int $per): ?array
+    private function split(CompanyProduct $p, ?int $pieces, int $per): ?array
     {
         if ($pieces === null) {
             return null;

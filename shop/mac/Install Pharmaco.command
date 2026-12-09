@@ -226,7 +226,14 @@ if ! up; then
 fi
 
 if up; then
-  open "\$URL"
+  # In a window of its own (Chrome's app mode: no address bar, no tabs),
+  # with a profile of its own so it stays apart from anyone's browsing.
+  # Without Chrome, the usual browser.
+  if [[ -d "/Applications/Google Chrome.app" ]]; then
+    open -na "Google Chrome" --args --app="\$URL" --user-data-dir="$TARGET/app-browser" --no-first-run
+  else
+    open "\$URL"
+  fi
 else
   osascript -e 'display dialog "Pharmaco could not be started. Check that the database (MySQL) is running, then try again." buttons {"OK"} default button 1 with title "Pharmaco" with icon caution'
 fi
@@ -237,7 +244,7 @@ touch "$APP"
 # --- the till, printing straight to the default printer ---------------------
 # Chrome started with --kiosk-printing sends Print to the default printer
 # with no preview. Only a fresh start with that switch does it, hence a
-# browser profile of its own.
+# browser profile of its own. --app: in a window of its own, like the main icon.
 CHROME="/Applications/Google Chrome.app"
 TILL="$APP_DIR/Pharmaco Till.app"
 rm -rf "$TILL"
@@ -265,7 +272,7 @@ PLIST
   cat > "$TILL/Contents/MacOS/Pharmaco Till" <<LAUNCH
 #!/bin/bash
 # Pharmaco at the counter: Print goes straight to the default printer.
-open -na "Google Chrome" --args --kiosk-printing --user-data-dir="$TARGET/till-browser" --no-first-run --start-maximized "http://localhost:$PORT"
+open -na "Google Chrome" --args --app="http://localhost:$PORT" --kiosk-printing --user-data-dir="$TARGET/till-browser" --no-first-run --start-maximized
 LAUNCH
   chmod +x "$TILL/Contents/MacOS/Pharmaco Till"
   touch "$TILL"

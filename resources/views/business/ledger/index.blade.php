@@ -182,35 +182,32 @@
     <div class="w-full px-4 py-8 sm:px-6 lg:px-8">
         {{-- Which day, through the one filter bar every screen uses. The
              check that the books agree with themselves sits under it. --}}
-        <x-filter-bar class="mb-6" submit="Apply" :active="$at !== 'today'" clear="{{ route('businesses.ledger', $business) }}">
-            {{-- The day, from the calendar every list uses. --}}
+        <x-filter-bar class="mb-6" submit="Apply" :active="$at !== 'today' || $rangeAsked" clear="{{ route('businesses.ledger', $business) }}">
+            {{-- One filter for the whole page: the cards are the position on the
+                 To date, the table below is every day, week or month from From to To. --}}
             <div>
-                <x-input-label for="as_at" value="Position as at" />
-                <input id="as_at" name="as_at" type="date" value="{{ $asAt->toDateString() }}"
+                <x-input-label for="from" value="From" />
+                <input id="from" name="from" type="date" value="{{ $daysFrom->toDateString() }}"
                        min="{{ $business->opening_date?->toDateString() }}" max="{{ $business->today()->toDateString() }}"
-                       class="mt-1 block rounded-md border-gray-300 text-sm shadow-sm">
+                       class="mt-1 rounded-md border-gray-300 text-sm shadow-sm focus:border-emerald-600 focus:ring-emerald-600">
+            </div>
+            <div>
+                <x-input-label for="to" value="To (position as at)" />
+                <input id="to" name="to" type="date" value="{{ $asAt->toDateString() }}"
+                       min="{{ $business->opening_date?->toDateString() }}" max="{{ $business->today()->toDateString() }}"
+                       class="mt-1 rounded-md border-gray-300 text-sm shadow-sm focus:border-emerald-600 focus:ring-emerald-600">
+            </div>
+            <div>
+                <x-input-label for="by" value="Show" />
+                {{-- A new grouping starts its own range again: 14 days, 12 weeks or
+                     12 months up to To, unless From is then changed. --}}
+                <select id="by" name="by" onchange="const f = document.getElementById('from'); if (f) f.value = '';" class="mt-1 rounded-md border-gray-300 text-sm shadow-sm focus:border-emerald-600 focus:ring-emerald-600">
+                    @foreach ($groups as $value => $label)
+                        <option value="{{ $value }}" @selected($daysBy === $value)>{{ $label }}</option>
+                    @endforeach
+                </select>
             </div>
 
-            {{-- The days asked about most, one press each. --}}
-            <div class="flex !min-w-0 !flex-none flex-wrap items-center gap-2">
-                @foreach ($points as $value => $label)
-                    @continue($value === 'custom' || ($value === 'opening' && ! $business->opening_date))
-                    <a href="{{ route('businesses.ledger', array_filter([$business, 'at' => $value === 'today' ? null : $value])) }}"
-                       @class([
-                           'rounded-md border px-3 py-2 text-sm font-medium',
-                           'border-emerald-700 bg-emerald-50 text-emerald-800' => $at === $value,
-                           'border-gray-300 bg-white text-gray-700 hover:bg-gray-50' => $at !== $value,
-                       ])>{{ $label }}</a>
-                @endforeach
-            </div>
-
-            @if ($sound)
-                <x-slot name="count">
-                    <span class="font-medium text-emerald-700"
-                          title="Total debits and total credits are {{ $trial['debits']->format() }} each, and net position calculated two ways gives the same result">✓ Accounts are balanced</span>
-                    · every figure on this page has been checked
-                </x-slot>
-            @endif
         </x-filter-bar>
 
         @unless ($sound)
@@ -356,7 +353,7 @@
 
                 @include('business.ledger.partials.empty', ['lines' => $capitalEmpty])
 
-                @php($derived = $position->equityDerivation())
+                @php $derived = $position->equityDerivation(); @endphp
                 <div class="flex items-baseline justify-between gap-4 border-t-2 border-gray-900 px-4 py-4 font-semibold sm:px-6">
                     <span class="text-gray-900">
                         Net position
@@ -370,5 +367,84 @@
                 </div>
             </x-panel>
         </div>
+
+        {{-- Over time: where the business stood at the end of each day, week
+             or month of a range. A date opens the page as at that day. --}}
+        <x-panel class="mt-6" id="over-time" title="{{ ['day' => 'Day by day', 'week' => 'Week by week', 'month' => 'Month by month'][$daysBy] }}"
+                 description="{{ count($days) }} {{ Str::plural($daysBy, count($days)) }}, {{ $daysFrom->format('d M Y') }} to {{ $daysTo->format('d M Y') }}, newest first. Change the range with From and To at the top; click a date to see the whole position then.">
+
+            @if ($days === [])
+                <p class="px-4 py-4 text-sm text-gray-500 sm:px-6">No business days in this range.</p>
+            @else
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200 text-sm">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                @foreach ([['day' => 'Day', 'week' => 'Week', 'month' => 'Month'][$daysBy], 'Sales', 'Net profit', 'Cash and bank', 'Stock', 'Pending from market', 'Payable to companies', 'Net position', 'Change', ''] as $h)
+                                    <th @class(['whitespace-nowrap px-3 py-2 text-xs font-semibold uppercase tracking-wide text-gray-500', 'text-left' => $loop->first, 'text-right' => ! $loop->first])>{{ $h }}</th>
+                                @endforeach
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            @foreach ($days as $i => $day)
+                                @php
+                                    $olderNet = ($days[$i + 1] ?? null)['net_position'] ?? $daysOpening['net_position'];
+                                    $change = $day['net_position']->minus($olderNet);
+                                    $start = \Illuminate\Support\Carbon::parse($day['start']);
+                                    // A week or month is read as at its last day, or today if it is not over.
+                                    $end = \Illuminate\Support\Carbon::parse($day['end']);
+                                    $end = $end->greaterThan($daysTo) ? $daysTo->copy() : $end;
+                                    $label = match ($daysBy) {
+                                        'month' => $start->format('F Y'),
+                                        'week' => $start->format('d M') . ' – ' . $end->format('d M'),
+                                        default => $start->format('D d M'),
+                                    };
+                                @endphp
+                                <tr @class(['hover:bg-gray-50', 'bg-emerald-50/50' => $daysBy === 'day' && $start->isSameDay($asAt)])>
+                                    <td class="whitespace-nowrap px-3 py-2">
+                                        <a href="{{ route('businesses.ledger', array_filter([$business, 'to' => $end->toDateString(), 'by' => $daysBy === 'day' ? null : $daysBy])) }}" class="font-medium text-emerald-700 hover:underline">{{ $label }}</a>
+                                    </td>
+                                    <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ $rs($day['sales']) }}</td>
+                                    <td @class(['whitespace-nowrap px-3 py-2 text-right tabular-nums', 'text-red-700' => $day['net_profit']->isNegative()])>{{ $rs($day['net_profit']) }}</td>
+                                    <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ $rs($day['cash']) }}</td>
+                                    <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ $rs($day['stock']) }}</td>
+                                    <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ $rs($day['receivables']) }}</td>
+                                    <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ $rs($day['payables']) }}</td>
+                                    <td @class(['whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums', 'text-red-700' => $day['net_position']->isNegative(), 'text-gray-900' => ! $day['net_position']->isNegative()])>{{ $rs($day['net_position']) }}</td>
+                                    <td @class(['whitespace-nowrap px-3 py-2 text-right tabular-nums',
+                                        'text-gray-400' => $change->isZero(),
+                                        'text-emerald-700' => $change->isPositive(),
+                                        'text-red-700' => $change->isNegative()])>
+                                        @if ($change->isZero()) — @else {{ $change->isPositive() ? '▲' : '▼' }} {{ $change->absolute()->format() }} @endif
+                                    </td>
+                                    <td class="whitespace-nowrap px-3 py-2 text-right">
+                                        @if ($daysBy === 'day')
+                                            <a href="{{ route('businesses.daily.day', [$business, $start->toDateString(), 'section' => 'standing']) }}" class="text-xs text-gray-500 hover:text-emerald-700 hover:underline">Daily log →</a>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                        @php
+                            $sum = fn ($key) => \App\Support\Money::sum(array_map(fn ($d) => $d[$key], $days));
+                            $netNow = $days[0]['net_position'];
+                            $rangeChange = $netNow->minus($daysOpening['net_position']);
+                        @endphp
+                        <tfoot class="border-t-2 border-gray-900 bg-gray-50 font-semibold">
+                            <tr>
+                                <td class="whitespace-nowrap px-3 py-2">Whole range</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ $rs($sum('sales')) }}</td>
+                                <td @class(['whitespace-nowrap px-3 py-2 text-right tabular-nums', 'text-red-700' => $sum('net_profit')->isNegative()])>{{ $rs($sum('net_profit')) }}</td>
+                                <td colspan="5" class="px-3 py-2 text-right text-xs font-normal text-gray-500">Net position moved from {{ $rs($daysOpening['net_position']) }} to {{ $rs($netNow) }}</td>
+                                <td @class(['whitespace-nowrap px-3 py-2 text-right tabular-nums', 'text-emerald-700' => $rangeChange->isPositive(), 'text-red-700' => $rangeChange->isNegative()])>
+                                    @if ($rangeChange->isZero()) — @else {{ $rangeChange->isPositive() ? '▲' : '▼' }} {{ $rangeChange->absolute()->format() }} @endif
+                                </td>
+                                <td></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            @endif
+        </x-panel>
     </div>
 </x-workspace-layout>

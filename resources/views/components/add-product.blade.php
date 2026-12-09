@@ -24,7 +24,8 @@
     product — for a page that wants to do something with it at once.
 --}}
 @php
-    $companies = \App\Models\Company::forBusiness($business)->orderBy('name')->get(['id', 'name']);
+    // Active companies only: an inactive one takes no new products.
+    $companies = \App\Models\Company::forBusiness($business)->active()->orderBy('name')->get(['id', 'name']);
     $forms = array_map(fn (\App\Enums\DosageForm $form) => $form->label(), \App\Enums\DosageForm::cases());
 @endphp
 
@@ -37,7 +38,7 @@
      x-show="showing" x-cloak x-on:keydown.escape.window="close()"
      class="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-gray-900/50 p-4"
      role="dialog" aria-modal="true" aria-label="Add a product">
-    <div class="my-auto w-full max-w-md rounded-xl bg-white shadow-xl" x-on:click.outside="close()">
+    <div class="my-auto w-full max-w-md rounded-xl bg-white shadow-xl" x-on:click.outside="clickedAway($event)">
         <div class="border-b border-gray-200 px-5 py-4">
             <h2 class="text-lg font-semibold text-gray-900">Add a product</h2>
             <p class="text-sm text-gray-500">
@@ -83,6 +84,19 @@
                     {{-- One name, one product: a second one of the same name,
                          strength and type is the same product entered twice. --}}
                     <p class="mt-1 text-xs text-red-600" x-show="errors.brand_name" x-cloak x-text="errors.brand_name"></p>
+
+                    {{-- The salt under the brand: Amoxil is amoxicillin. Optional,
+                         so it stays out of the way until asked for. --}}
+                    <label class="mt-2 inline-flex cursor-pointer items-center gap-2 text-sm text-gray-700">
+                        <input type="checkbox" x-model="withGeneric" x-on:change="withGeneric ? $nextTick(() => document.getElementById('new_product_generic')?.focus()) : (draft.generic_name = '')"
+                               class="rounded border-gray-300 text-emerald-700 focus:ring-emerald-600">
+                        Add generic name
+                    </label>
+                    <div x-show="withGeneric" x-cloak class="mt-2">
+                        <x-input-label for="new_product_generic" value="Generic name" />
+                        <x-generic-name-input :business="$business" id="new_product_generic" strength-field="new_product_strength" x-model="draft.generic_name" class="text-sm" />
+                        <p class="mt-1 text-xs text-red-600" x-show="errors.generic_name" x-cloak x-text="errors.generic_name"></p>
+                    </div>
                 </div>
 
                 <div class="grid grid-cols-2 gap-3">
@@ -114,12 +128,21 @@
                     </p>
                 </div>
 
-                <div class="grid grid-cols-2 gap-3">
+                {{-- A distributor sells at the trade price and keeps the MRP
+                     beside it; a pharmacy sells at the MRP. --}}
+                <div @class(['grid gap-3', 'grid-cols-3' => ! $business->sellsAtMrp(), 'grid-cols-2' => $business->sellsAtMrp()])>
                     <div>
                         <x-input-label for="new_product_rate" value="Purchase rate" />
                         <x-text-input id="new_product_rate" x-model="draft.purchase_rate" type="text" inputmode="decimal"
                                       class="mt-1 block w-full text-right tabular-nums" placeholder="0.00" />
                     </div>
+                    @unless ($business->sellsAtMrp())
+                        <div>
+                            <x-input-label for="new_product_trade" value="T.P" />
+                            <x-text-input id="new_product_trade" x-model="draft.trade_price" type="text" inputmode="decimal"
+                                          class="mt-1 block w-full text-right tabular-nums" placeholder="0.00" />
+                        </div>
+                    @endunless
                     <div>
                         <x-input-label for="new_product_mrp" value="MRP" />
                         <x-text-input id="new_product_mrp" x-model="draft.mrp" type="text" inputmode="decimal"
@@ -127,6 +150,7 @@
                     </div>
                 </div>
 
+                <p class="text-xs text-red-600" x-show="errors.trade_price || errors.mrp" x-cloak x-text="errors.trade_price || errors.mrp"></p>
                 <p class="text-xs text-gray-500">The product code is created automatically: PRD- and the product's number.</p>
                 <p class="text-sm text-red-600" x-show="errors.general" x-cloak x-text="errors.general"></p>
             </div>
@@ -149,7 +173,7 @@
     @push('scripts')
         <script>
             function addProduct({ url, reload }) {
-                const blank = () => ({ company_id: '', brand_name: '', dosage_form: '', pack_size: '', strength: '', purchase_rate: '', mrp: '' });
+                const blank = () => ({ company_id: '', brand_name: '', generic_name: '', dosage_form: '', pack_size: '', strength: '', purchase_rate: '', trade_price: '', mrp: '' });
 
                 return {
                     showing: false,
@@ -158,6 +182,7 @@
                     anyAdded: false,
                     errors: {},
                     draft: blank(),
+                    withGeneric: false,
 
                     /* How many pieces a printed pack size means: the same rule
                        as App\Support\PackSize. Keep them in step. */
@@ -175,6 +200,7 @@
                         const company = this.draft.company_id;
 
                         this.draft = { ...blank(), company_id: String(start?.company_id ?? company ?? ''), brand_name: String(start?.name ?? '') };
+                        this.withGeneric = false;
                         this.errors = {};
                         this.added = null;
                         this.showing = true;
@@ -203,6 +229,20 @@
 
                     another() {
                         this.open({ company_id: this.draft.company_id });
+                    },
+
+                    /* A click outside the box closes it, except one in a dropdown
+                       list or a calendar (drawn at the foot of the page, so outside
+                       the box by position only) or in another window on top. */
+                    clickedAway(event) {
+                        const target = event.target;
+
+                        if (target.closest?.('[data-kebab-wrap], [data-date-wrap]')) return;
+
+                        const dialog = target.closest?.('[role="dialog"]');
+                        if (dialog && dialog !== this.$root) return;
+
+                        this.close();
                     },
 
                     close() {

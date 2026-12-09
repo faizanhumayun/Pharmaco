@@ -125,7 +125,7 @@
                             'Pack size' => '2x10, 120ml',
                             'Pack type' => 'Blister, bottle, vial',
                             'MRP' => 'Price the patient pays',
-                            'Trade price' => 'Price the pharmacy pays',
+                            ...($business->sellsAtMrp() ? [] : ['Trade price' => 'Price the pharmacy pays']),
                             'Our rate' => 'Price this business pays the company',
                             'Case size' => 'Packs per carton',
                         ] as $label => $hint)

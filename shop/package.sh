@@ -41,7 +41,7 @@ rsync -a "$ROOT/" "$KIT/app/" \
   --exclude '.git' --exclude '.github' --exclude '.idea' --exclude '.claude' --exclude 'node_modules' \
   --exclude 'dist' --exclude 'tests' --exclude 'vendor' --exclude 'shop' \
   --exclude '.env' --exclude '.env.*' --exclude '/storage' --exclude 'public/hot' --exclude 'public/__shots' \
-  --exclude 'docs/mockups' --exclude '.phpunit*' --exclude '*.mdb' --exclude '.DS_Store'
+  --exclude 'docs/mockups' --exclude '/marketing' --exclude '.phpunit*' --exclude '*.mdb' --exclude '.DS_Store'
 cp "$ROOT/.env.example" "$KIT/app/.env.example"
 
 # An empty storage folder in the shape the application expects.

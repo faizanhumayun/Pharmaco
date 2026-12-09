@@ -35,7 +35,7 @@
                         </div>
                         <div class="sm:col-span-2">
                             <x-input-label for="generic_name" value="Generic name" />
-                            <x-text-input id="generic_name" name="generic_name" type="text" class="mt-1 block w-full" :value="old('generic_name', $product->generic_name)" />
+                            <x-generic-name-input :business="$business" id="generic_name" name="generic_name" strength-field="strength" :value="old('generic_name', $product->generic_name)" />
                         </div>
                         <div>
                             <x-input-label for="code" value="Product code / barcode" />

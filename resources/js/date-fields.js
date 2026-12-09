@@ -55,15 +55,18 @@ let openPanel = null;
 function close() {
     if (! openPanel) return;
 
+    // A range left half-picked is applied as it stands once the calendar shuts.
+    openPanel.commit?.();
     openPanel.panel.classList.add('hidden');
     openPanel.button.setAttribute('aria-expanded', 'false');
     openPanel = null;
 }
 
-function set(input, value) {
+function set(input, value, quiet = false) {
     if (input.value === value) return;
 
     input.value = value;
+    if (quiet) return;
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
 }
@@ -149,6 +152,15 @@ function build(from, to = null) {
     const min = from.min || to?.min || undefined;
     const max = from.max || to?.max || undefined;
     let calendar = null;
+    // A range with only its start clicked, not yet told to the form.
+    let pending = false;
+    const announce = () => {
+        pending = false;
+        for (const input of [from, to].filter(Boolean)) {
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    };
 
     const label = () => {
         const a = from.value, b = to?.value ?? '';
@@ -184,14 +196,17 @@ function build(from, to = null) {
     };
 
     const choose = (a, b) => {
+        pending = false;
         set(from, a);
         if (to) set(to, b);
         label();
         show();
     };
 
-    for (const [name, a, b] of presets().filter(p => range || ['Today', 'Yesterday'].includes(p[0]))) {
-        // A range outside what the field allows is not offered.
+    for (let [name, a, b] of presets().filter(p => range || ['Today', 'Yesterday'].includes(p[0]))) {
+        // A range that starts before the first allowed day starts on it; one
+        // lying wholly outside what the field allows is not offered.
+        if (range && min && a && a < min && (! b || b >= min)) a = min;
         if ((min && a && a < min) || (max && b && b > max)) continue;
 
         const item = document.createElement('button');
@@ -233,9 +248,15 @@ function build(from, to = null) {
                         return;
                     }
 
-                    // One click is a start; the second closes the range.
-                    set(from, picked[0] ?? '');
-                    set(to, picked.length > 1 ? picked[picked.length - 1] : '');
+                    // One click is a start; the second closes the range. The
+                    // list is not asked again until the range is whole (or the
+                    // calendar is shut): a filter that answers the first click
+                    // redraws the page and takes the calendar away mid-pick.
+                    const whole = picked.length > 1;
+                    set(from, picked[0] ?? '', ! whole);
+                    set(to, whole ? picked[picked.length - 1] : '', ! whole);
+                    pending = ! whole;
+                    if (whole) announce();
                     label();
                 },
             });
@@ -245,7 +266,7 @@ function build(from, to = null) {
         show();
         place(panel, button);
         button.setAttribute('aria-expanded', 'true');
-        openPanel = { panel, button };
+        openPanel = { panel, button, commit: () => { if (pending) announce(); } };
     });
 
     from.insertAdjacentElement('beforebegin', wrapper);

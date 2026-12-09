@@ -37,6 +37,8 @@ class CreatePharmacy
                 'contact' => $data['contact'] ?? null,
                 'phone' => $data['phone'] ?? null,
                 'area' => $data['area'] ?? null,
+                'address' => $data['address'] ?? null,
+                'drug_licence_no' => $data['drug_licence_no'] ?? null,
                 'is_active' => true,
             ]);
 

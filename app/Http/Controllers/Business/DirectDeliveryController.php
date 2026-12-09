@@ -3,24 +3,24 @@
 namespace App\Http\Controllers\Business;
 
 use App\Domain\Orders\Actions\RecordDirectDelivery;
-use App\Exceptions\LedgerException;
 use App\Domain\Products\Actions\ApplyDeliveryPrices;
-use App\Enums\BusinessType;
 use App\Domain\Products\Actions\RecordProductPrice;
 use App\Domain\Products\Actions\UpdateProduct;
 use App\Domain\Products\MatchKey;
 use App\Enums\DosageForm;
-use App\Support\PackSize;
-use Illuminate\Validation\Rule;
-use Illuminate\Http\JsonResponse;
+use App\Exceptions\LedgerException;
 use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\Company;
 use App\Models\CompanyProduct;
+use App\Models\User;
+use App\Support\PackSize;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -35,7 +35,8 @@ class DirectDeliveryController extends Controller
     {
         $this->authorize('manageOrders', $business);
 
-        $companies = Company::forBusiness($business)->orderBy('name')->get(['id', 'name']);
+        // Active companies only: an inactive one is kept for its history.
+        $companies = Company::forBusiness($business)->active()->orderBy('name')->get(['id', 'name']);
 
         return view('business.stock.receive', [
             'business' => $business,
@@ -58,6 +59,7 @@ class DirectDeliveryController extends Controller
                     // delivering company's own, and says where a product is from.
                     'company' => $p->company?->name,
                     'name' => $p->label(),
+                    'generic' => $p->generic_name,
                     'code' => $p->code,
                     'rate' => (float) ($p->purchase_rate?->toDecimal() ?? 0),
                     // Preloaded so a product already priced is confirmed rather
@@ -108,11 +110,26 @@ class DirectDeliveryController extends Controller
             'code' => ['nullable', 'string', 'max:60'],
             'pack_size' => ['nullable', 'string', 'max:60'],
             'strength' => ['nullable', 'string', 'max:60'],
+            'generic_name' => ['nullable', 'string', 'max:255'],
             'purchase_rate' => ['nullable', 'string'],
+            // A distributor's selling price; a pharmacy sells at the MRP.
+            'trade_price' => ['nullable', 'string'],
             'mrp' => ['nullable', 'string'],
         ]);
 
+        $money = fn (?string $v) => ($v = str_replace([',', ' '], '', (string) $v)) !== '' && is_numeric($v) && (float) $v > 0 ? $v : null;
+        $trade = $business->sellsAtMrp() ? null : $money($data['trade_price'] ?? null);
+        $mrp = $money($data['mrp'] ?? null);
+
+        if ($trade !== null && $mrp !== null && bccomp($trade, $mrp, 2) > 0) {
+            throw ValidationException::withMessages(['trade_price' => 'The T.P cannot be more than the MRP.']);
+        }
+
         $company = Company::forBusiness($business)->findOrFail($data['company_id']);
+
+        if (! $company->is_active) {
+            throw ValidationException::withMessages(['company_id' => "{$company->name} is inactive. Choose another company, or mark it as active again from Companies."]);
+        }
 
         $typed = trim((string) ($data['code'] ?? ''));
 
@@ -157,11 +174,13 @@ class DirectDeliveryController extends Controller
             // The code is PRD- and the product's number, given as it is made
             // (CompanyProduct). A code of the company's goes into the match key.
             'brand_name' => $data['brand_name'],
+            'generic_name' => filled($data['generic_name'] ?? null) ? trim($data['generic_name']) : null,
             'dosage_form' => $data['dosage_form'],
             'strength' => $data['strength'] ?? null,
             'pack_size' => $data['pack_size'] ?? null,
             'purchase_rate' => ($data['purchase_rate'] ?? null) ?: null,
-            'mrp' => ($data['mrp'] ?? null) ?: null,
+            'trade_price' => $trade,
+            'mrp' => $mrp,
             'is_active' => true,
         ]);
 
@@ -173,6 +192,7 @@ class DirectDeliveryController extends Controller
             'company_id' => $product->company_id,
             'company' => $company->name,
             'name' => $product->label(),
+            'generic' => $product->generic_name,
             'code' => $product->fresh()->code,
             'rate' => (float) ($product->purchase_rate?->toDecimal() ?? 0),
             'mrp' => $product->mrp?->toDecimal(),
@@ -213,7 +233,7 @@ class DirectDeliveryController extends Controller
      *
      * @param  list<array<string, mixed>>  $lines
      */
-    private function applyPackSizes(Business $business, array $lines, \App\Models\User $by, UpdateProduct $update): void
+    private function applyPackSizes(Business $business, array $lines, User $by, UpdateProduct $update): void
     {
         $entered = collect($lines)
             ->mapWithKeys(fn ($line) => [(int) $line['company_product_id'] => trim((string) ($line['pack_size'] ?? ''))])
@@ -251,8 +271,7 @@ class DirectDeliveryController extends Controller
         RecordDirectDelivery $action,
         ApplyDeliveryPrices $prices,
         UpdateProduct $update,
-    ): RedirectResponse|JsonResponse
-    {
+    ): RedirectResponse|JsonResponse {
         $this->authorize('manageOrders', $business);
 
         $data = $request->validate([
@@ -290,6 +309,12 @@ class DirectDeliveryController extends Controller
             'company_id.required' => 'Choose the company first.',
             'lines.required' => 'Add at least one product.',
         ]);
+
+        $from = Company::forBusiness($business)->find($data['company_id']);
+
+        if ($from !== null && ! $from->is_active) {
+            throw ValidationException::withMessages(['company_id' => "{$from->name} is inactive. Mark it as active again from Companies to record a delivery from it."]);
+        }
 
         try {
             /*

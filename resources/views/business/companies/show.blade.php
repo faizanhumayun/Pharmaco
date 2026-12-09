@@ -12,6 +12,10 @@
                 <x-back-link :href="route('businesses.companies.index', $business)" label="All companies" />
                 <h1 class="truncate text-lg font-semibold text-gray-900">{{ $company->name }}
                     <span class="ml-1 font-mono text-xs font-normal text-gray-500">Account {{ $company->account?->code }}</span>
+                    @unless ($company->is_active)
+                        <span class="ml-1 rounded bg-gray-100 px-1.5 py-0.5 align-middle text-xs font-medium text-gray-600 ring-1 ring-inset ring-gray-500/20"
+                              title="Not offered for new deliveries, new products or the audit round. Its ledger, bills, products and stock are kept.">Inactive</span>
+                    @endunless
                 </h1>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -38,16 +42,27 @@
                    class="rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-gray-300 hover:bg-gray-50">
                     Products ({{ number_format($productCount) }})
                 </a>
-                <a href="{{ route('businesses.companies.imports.index', [$business, $company]) }}"
-                   class="rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-gray-300 hover:bg-gray-50">
-                    Price lists
-                </a>
-                @can('importProducts', $business)
-                    <a href="{{ route('businesses.companies.imports.create', [$business, $company]) }}"
-                       class="rounded-md bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800">
-                        Import price list
-                    </a>
-                @endcan
+                {{-- The rest of what can be done with the company, behind three dots. --}}
+                <x-actions-menu label="More for {{ $company->name }}">
+                    @can('importProducts', $business)
+                        <a href="{{ route('businesses.companies.imports.create', [$business, $company]) }}" role="menuitem"
+                           class="block px-3 py-2 text-sm text-gray-800 hover:bg-gray-50">Import price list</a>
+                    @endcan
+                    <a href="{{ route('businesses.companies.imports.index', [$business, $company]) }}" role="menuitem"
+                       class="block px-3 py-2 text-sm text-gray-800 hover:bg-gray-50">Price lists</a>
+                    @can('configure', $business)
+                        {{-- Inactive removes nothing: its ledger, bills, products and stock are kept. --}}
+                        <form method="POST" action="{{ route('businesses.companies.active', [$business, $company]) }}" class="border-t border-gray-100">
+                            @csrf
+                            <input type="hidden" name="active" value="{{ $company->is_active ? 0 : 1 }}">
+                            <button type="submit" role="menuitem"
+                                    title="{{ $company->is_active ? 'Stop offering it for new deliveries, new products and the audit round. Nothing is removed.' : 'Offer it again for new deliveries, products and audits.' }}"
+                                    class="block w-full px-3 py-2 text-left text-sm hover:bg-gray-50 {{ $company->is_active ? 'text-red-700' : 'text-emerald-700' }}">
+                                {{ $company->is_active ? 'Mark as inactive' : 'Mark as active' }}
+                            </button>
+                        </form>
+                    @endcan
+                </x-actions-menu>
             </div>
         </div>
 

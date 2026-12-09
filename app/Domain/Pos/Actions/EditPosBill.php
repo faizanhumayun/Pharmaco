@@ -87,7 +87,11 @@ class EditPosBill
             $knownCosts = $bill->lines->whereNotNull('company_product_id')
                 ->mapWithKeys(fn ($l) => [$l->company_product_id => $l->unit_cost->toDecimal()])->all();
 
-            ['lines' => $lines, 'total' => $total, 'cost' => $cost] = $this->lines->build($business, $items, $knownCosts);
+            // And the batch it was put down as, if someone corrected it.
+            $knownBatches = $bill->lines->whereNotNull('company_product_id')
+                ->mapWithKeys(fn ($l) => [$l->company_product_id => $l->batch_no])->all();
+
+            ['lines' => $lines, 'total' => $total, 'cost' => $cost] = $this->lines->build($business, $items, $knownCosts, $knownBatches);
 
             $total = $total->minus($discount);
 

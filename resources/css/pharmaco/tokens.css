@@ -24,13 +24,29 @@
  * The rules for using these — which colour is for what — are in
  * docs/brand-book.md.
  */
+/*
+ * Urdu, in the Nastaliq hand it is read in: a bill footer or note written in
+ * Urdu. Taken from the computer's own fonts (Noto Nastaliq Urdu on a Mac,
+ * Jameel Noori Nastaleeq or Urdu Typesetting on Windows), so it works at a
+ * counter with no internet. It covers only the Arabic script's letters, so
+ * putting it first in a list changes nothing about Latin text; with none of
+ * these installed the browser falls back to its own Arabic letters.
+ */
+@font-face {
+  font-family: "Pharmaco Urdu";
+  src: local("Noto Nastaliq Urdu"), local("NotoNastaliqUrdu-Regular"), local("Jameel Noori Nastaleeq"),
+       local("Urdu Typesetting"), local("UrduTypesetting");
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF;
+  font-display: swap;
+}
+
 :root {
   /* ---- 1. Brand colours ------------------------------------------------ */
   --paper-rgb: 251 249 245;            /* Warm ledger paper: the landing and sign-in pages. */
   --surface-rgb: 255 255 255;          /* Cards, receipts, tables and form fields. */
-  --ink-rgb: 21 33 29;                 /* Headings, body text, the primary button. */
-  --muted-rgb: 86 97 91;               /* Secondary text and captions. */
-  --line-rgb: 218 213 200;             /* Hairline rules, table rows, card borders. Never text. */
+  --ink-rgb: 22 31 43;                 /* Headings, body text, the primary button. */
+  --muted-rgb: 82 95 114;               /* Secondary text and captions. */
+  --line-rgb: 206 214 226;             /* Hairline rules, table rows, card borders. Never text. */
   --pharmacy-rgb: 11 110 99;           /* Pharmacy side: labels, links, solid fills. */
   --pharmacy-tint-rgb: 223 240 235;    /* Background of the pharmacy column and chips. */
   --distributor-rgb: 91 56 160;        /* Distributor side: labels, links, solid fills. */
@@ -41,20 +57,23 @@
   --app-background-rgb: 255 255 255;   /* The page behind every back-office, workspace and till screen. */
 
   /* ---- 3. Neutrals: paper → ink, in the steps the screens ask for --------
+     A cool blue-grey: pale steps carry a clear blue tint, mid steps (an off
+     switch, a border) are grey first, and ink is a deep navy. Blue-tinted
+     greys survive a poor screen better than warm ones, which fade to white.
      Table headers (50), row dividers and chips (100), borders (200, 300),
      faint to strong text (400 → 900). Three of them are the brand colours
      above, so changing line, muted or ink moves these with it. */
-  --neutral-50: 248 245 238;
-  --neutral-100: 240 236 226;
+  --neutral-50: 243 245 248;
+  --neutral-100: 233 237 242;
   --neutral-200: var(--line-rgb);
-  --neutral-300: 201 195 180;
-  --neutral-400: 126 136 130;
+  --neutral-300: 190 196 205;
+  --neutral-400: 122 135 153;
   --neutral-500: var(--muted-rgb);
-  --neutral-600: 70 81 75;
-  --neutral-700: 52 64 58;
-  --neutral-800: 34 46 41;
+  --neutral-600: 68 79 94;
+  --neutral-700: 53 62 74;
+  --neutral-800: 38 44 52;
   --neutral-900: var(--ink-rgb);
-  --neutral-950: 13 22 19;
+  --neutral-950: 15 21 29;
 
   /* ---- 4. Alert scale: tints and shades of the alert colour ------------- */
   --alert-50: 251 236 235;
@@ -73,17 +92,17 @@
      Ink by default — sign-in and the back office belong to neither side.
      A workspace sets side-pharmacy or side-distributor on <body> and takes
      that side's scale, defined just below. */
-  --a-50: 239 235 225;
-  --a-100: 230 225 213;
+  --a-50: 232 236 241;
+  --a-100: 220 226 234;
   --a-200: var(--line-rgb);
-  --a-300: 196 191 177;
-  --a-400: 126 136 130;
+  --a-300: 185 192 201;
+  --a-400: 122 135 153;
   --a-500: var(--muted-rgb);
-  --a-600: 52 64 58;
+  --a-600: 53 62 74;
   --a-700: var(--ink-rgb);
-  --a-800: 13 22 19;
-  --a-900: 8 14 12;
-  --a-950: 4 8 7;
+  --a-800: 15 21 29;
+  --a-900: 9 13 18;
+  --a-950: 5 7 10;
 
   /* ---- 6. Charts --------------------------------------------------------
      Chosen to stay distinguishable for colour-blind readers. */
@@ -96,10 +115,10 @@
 
   /* ---- 7. Type ---------------------------------------------------------- */
   --font-display: Newsreader, Georgia, serif;                         /* Headlines. */
-  --font-sans: "IBM Plex Sans", system-ui, sans-serif;                /* Everything a person reads. */
+  --font-sans: "Pharmaco Urdu", "IBM Plex Sans", system-ui, sans-serif;                /* Everything a person reads. */
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;              /* Every figure from the books. */
   /* A thermal printer has one colour and coarse dots: thick plain letters, pure black. */
-  --font-slip: Arial, Helvetica, "Liberation Sans", sans-serif;
+  --font-slip: "Pharmaco Urdu", Arial, Helvetica, "Liberation Sans", sans-serif;
   --slip-ink: #000;
 
   /* ---- 8. Spacing -------------------------------------------------------- */
@@ -291,16 +310,16 @@ body, [class*="side-"], [class*="accent-"], .mode-receiving {
 :root.screen-strong {
   /* Halfway from the normal greys to dark: enough for a dull screen to show
      every edge and caption, not so much that the page turns heavy. */
-  --muted-rgb: 69 80 74;
-  --line-rgb: 193 187 173;
-  --neutral-50: 243 240 231;
-  --neutral-100: 234 230 218;
-  --neutral-300: 176 169 154;
-  --neutral-400: 104 114 108;
-  --neutral-600: 55 66 60;
-  --neutral-700: 41 52 47;
-  --neutral-800: 27 38 34;
-  --ink-rgb: 15 24 21;
+  --muted-rgb: 68 78 93;
+  --line-rgb: 184 191 201;
+  --neutral-50: 234 238 243;
+  --neutral-100: 218 225 234;
+  --neutral-300: 135 147 163;
+  --neutral-400: 100 113 130;
+  --neutral-600: 55 64 76;
+  --neutral-700: 43 50 60;
+  --neutral-800: 26 36 51;
+  --ink-rgb: 16 23 31;
   --alert-50: 249 225 223;
   --alert-100: 242 194 190;
   --alert-200: 231 151 146;
@@ -322,6 +341,43 @@ body, [class*="side-"], [class*="accent-"], .mode-receiving {
 /* Thin type is the first thing a poor screen loses. */
 .screen-strong body { -webkit-font-smoothing: auto; font-weight: 500; }
 .screen-strong body :is(p, span, td, li, label, small, a):not([class*="font-"]) { font-weight: 500; }
+
+/* ---- HIGH CONTRAST: for an old screen that shows pale grey as white -------
+   Strong colours and then further (pharmacoScreen('contrast') sets both
+   classes). An old or worn monitor flattens the light end of the scale: an
+   "off" switch, an unselected filter, a striped row or a panel's grey
+   background all come out white, so the page loses its shapes. Here the pale
+   greys and tints are pulled well down, so every one of them reads as grey
+   against the white of cards and fields, which stay white. Text goes darker
+   again to stay ahead of the darker backgrounds; lines are kept lighter than
+   text, so tables stay airy rather than caged. */
+:root.screen-contrast {
+  --muted-rgb: 49 56 67;
+  --line-rgb: 157 166 180;
+  --neutral-50: 216 223 232;
+  --neutral-100: 194 204 219;
+  --neutral-300: 114 128 147;
+  --neutral-400: 76 88 105;
+  --neutral-600: 38 44 53;
+  --neutral-700: 25 35 49;
+  --neutral-800: 18 26 36;
+  --ink-rgb: 9 13 18;
+  --alert-50: 240 200 196;
+  --alert-100: 230 165 159;
+  --alert-200: 214 118 111;
+  --alert-600: 160 24 17;
+  --alert-700: 130 18 12;
+}
+/* The accent's pale tints, a step deeper: a pale green chip or selected row
+   is otherwise the first thing an old screen turns white. */
+.screen-contrast body, .screen-contrast [class*="side-"], .screen-contrast [class*="accent-"], .screen-contrast .mode-receiving {
+  --accent-50: var(--a-100);
+  --accent-100: var(--a-200);
+  --accent-200: var(--a-300);
+  --accent-300: var(--a-400);
+}
+/* Type stays at Strong's weight (500): the colours already carry the
+   contrast, and bolder text everywhere made pages look heavy. */
 
 /* The calendar (Vanilla Calendar Pro, the one FlyonUI ships) in the product's
    own colours: the day chosen is the accent, the days between two ends its

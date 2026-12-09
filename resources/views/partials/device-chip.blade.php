@@ -23,7 +23,7 @@
         </button>
 
         <form x-show="open" x-cloak x-on:submit.prevent="save()"
-              class="absolute right-0 z-50 mt-1 w-72 rounded-lg border border-gray-200 bg-white p-3 text-left shadow-lg">
+              class="absolute right-0 z-50 mt-1 w-[26rem] max-w-[calc(100vw-2rem)] rounded-lg border border-gray-200 bg-white p-3 text-left shadow-lg">
             <label class="block text-xs font-medium text-gray-700" for="device_name">Device name</label>
             <input id="device_name" x-ref="box" x-model="draft" type="text" maxlength="60" placeholder="Laptop POS 1"
                    class="mt-1 block w-full rounded-md border-gray-300 text-sm text-gray-900 shadow-sm focus:border-emerald-600 focus:ring-emerald-600">
@@ -37,15 +37,18 @@
             {{-- This screen's colours: for a dull or washed-out display. --}}
             <div class="mt-3 border-t border-gray-200 pt-3">
                 <p class="text-xs font-medium text-gray-700">Screen</p>
-                <div class="mt-1 grid grid-cols-2 gap-1 rounded-md bg-gray-100 p-1">
+                <div class="mt-1 grid grid-cols-3 gap-1 rounded-md bg-gray-100 p-1">
                     <button type="button" x-on:click="setScreen('standard')"
                             :class="screen === 'standard' ? 'bg-white text-gray-900 shadow ring-1 ring-gray-300' : 'text-gray-600 hover:text-gray-900'"
                             class="rounded px-2 py-1 text-xs font-medium">Standard</button>
                     <button type="button" x-on:click="setScreen('strong')"
                             :class="screen === 'strong' ? 'bg-white text-gray-900 shadow ring-1 ring-gray-300' : 'text-gray-600 hover:text-gray-900'"
                             class="rounded px-2 py-1 text-xs font-medium">Strong colours</button>
+                    <button type="button" x-on:click="setScreen('contrast')"
+                            :class="screen === 'contrast' ? 'bg-white text-gray-900 shadow ring-1 ring-gray-300' : 'text-gray-600 hover:text-gray-900'"
+                            class="rounded px-2 py-1 text-xs font-medium">High contrast</button>
                 </div>
-                <p class="mt-1 whitespace-normal text-xs text-gray-500">Strong colours make text, lines and colours clearer on a dull or washed-out screen. Only this computer changes.</p>
+                <p class="mt-1 whitespace-normal text-xs text-gray-500">Strong colours make text, lines and colours clearer on a dull or washed-out screen. High contrast goes further, for an old screen that shows grey switches and backgrounds as white. Only this computer changes.</p>
             </div>
         </form>
     </div>

@@ -45,7 +45,7 @@
 
     <header class="ph-header">
         <div class="ph-wrap ph-header__inner">
-            <a class="ph-wordmark" href="{{ route('home') }}">{{ $name }}</a>
+            <a class="ph-wordmark" href="{{ route('home') }}"><x-logo-mark class="ph-wordmark__mark" />{{ $name }}</a>
             <nav class="ph-nav" aria-label="Main">
                 <a href="#pharmacies">For pharmacies</a>
                 <a href="#distributors">For distributors</a>

@@ -11,7 +11,11 @@
     @push('head')
         <style>
             @media print {
-                @page { size: {{ $format->pageSize() }}; margin: {{ $format === \App\Enums\ReceiptFormat::A4 ? '14mm' : '3mm' }}; }
+                /* No page margin, so the browser has nowhere to print its own
+                   date, title and web address over the bill; the paper's
+                   margin is the slip's padding instead, repeated on every
+                   page of a long bill. */
+                @page { size: {{ $format->pageSize() }}; margin: 0; }
                 html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
 
                 /* Only the slip, and only once. Everything else is screen
@@ -19,14 +23,16 @@
                    the browser produce page after identical page. */
                 body > *:not(#print-sheet) { display: none !important; }
                 #print-sheet { display: block !important; }
-                #print-sheet .slip { width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; box-shadow: none !important; }
+                #print-sheet .slip { width: 100% !important; max-width: none !important; margin: 0 !important; box-shadow: none !important;
+                    padding: {{ $format === \App\Enums\ReceiptFormat::A4 ? '14mm' : '3mm' }} !important; box-sizing: border-box;
+                    -webkit-box-decoration-break: clone; box-decoration-break: clone; }
             }
         </style>
     @endpush
 
     <header class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 bg-slate-900 px-4 py-3 text-white print:hidden sm:px-6">
         <div class="flex items-center gap-3">
-            <span class="rounded bg-emerald-500 px-2 py-1 text-sm font-bold text-slate-900">Rx</span>
+            <x-logo-mark tone="white" class="h-8 w-8" />
             <div>
                 <p class="text-base font-semibold leading-tight">{{ $business->name }}</p>
                 <p class="text-xs text-slate-400">Bill {{ $bill->reference() }} · Created by {{ $bill->creator->name }}@if ($bill->device) · {{ $bill->device->label() }}@endif</p>
@@ -37,7 +43,7 @@
             {{-- Two papers, one click apart. The business's own is marked, so
                  switching feels like a borrow rather than a change of setting. --}}
             {{-- Which bill, then which paper. --}}
-            @if (\App\Enums\ReceiptFormat::NET_BILL_AVAILABLE)
+            @if ($business->offersNetBill())
             <div class="flex items-center rounded-lg bg-slate-800 p-0.5">
                 @foreach (['Plain' => false, 'Net ' . \App\Enums\ReceiptFormat::TRADE_DISCOUNT_PERCENT . '%' => true] as $label => $isNet)
                     <a href="{{ route('businesses.pos.receipt', array_filter([

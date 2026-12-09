@@ -12,6 +12,7 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         $this->call(RolePermissionSeeder::class);
+        
 
         $email = env('PLATFORM_ADMIN_EMAIL', 'faizanhumayun486@gmail.com');
 

@@ -25,18 +25,50 @@
 
     $bill->loadMissing(['lines.product', 'creator', 'paymentMethod.method', 'returns']);
 
+    // The optional columns this business prints (Settings, Bills & printing).
+    // The net bill keeps its own fixed set apart from batch, expiry and form.
+    $shows = fn (string $column) => $business->invoiceShows($column);
+    // Batch and expiry share one column, the expiry under the number. Either
+    // can be left off; with both off there is no column.
+    $batchCol = $shows('batch') || $shows('expiry');
+    // A line that came out of several batches prints a row for each, with its
+    // own quantity and amount.
+    $batches = $batchCol ? app(\App\Domain\Stock\BillBatches::class)->printed($bill) : [];
+
     /*
      * Net, for the eye: the product's MRP, less the trade discount, per line.
      * A product with no MRP on file is quoted at the rate that less the
      * discount comes to its trade price. None of it is what is charged.
      */
-    $rows = $bill->lines->map(function ($line) use ($percent) {
+    $rows = $bill->lines->flatMap(function ($line) use ($percent, $batches) {
         $mrp = $line->product?->mrp ?? $line->unit_price->beforeDiscount($percent);
         $gross = $mrp->times($line->quantity)
             ->plus(\App\Models\PosBillLine::piece($mrp, max(1, (int) $line->units_per_pack))->times($line->loose_quantity));
         $off = $gross->percent($percent);
 
-        return ['line' => $line, 'rate' => $mrp, 'gross' => $gross, 'off' => $off, 'amount' => $gross->minus($off)];
+        $parts = $batches[$line->id] ?? [];
+        $row = ['line' => $line, 'first' => true, 'batch' => $parts[0] ?? null, 'qty' => $line->quantityLabel(),
+            'rate' => $mrp, 'gross' => $gross, 'off' => $off, 'amount' => $gross->minus($off)];
+
+        if (count($parts) < 2) {
+            return [$row];
+        }
+
+        // Batch by batch; the last takes what rounding leaves, so the rows
+        // come to the line.
+        $size = max(1, (int) $line->units_per_pack);
+        [$grossLeft, $offLeft, $split] = [$gross, $off, []];
+
+        foreach ($parts as $n => $part) {
+            $last = $n === array_key_last($parts);
+            $g = $last ? $grossLeft : $mrp->times(intdiv($part['pieces'], $size))
+                ->plus(\App\Models\PosBillLine::piece($mrp, $size)->times($part['pieces'] % $size));
+            $o = $last ? $offLeft : $g->percent($percent);
+            [$grossLeft, $offLeft] = [$grossLeft->minus($g), $offLeft->minus($o)];
+            $split[] = ['first' => $n === 0, 'batch' => $part, 'qty' => $part['quantity'], 'gross' => $g, 'off' => $o, 'amount' => $g->minus($o)] + $row;
+        }
+
+        return $split;
     });
 
     $subTotal = $bill->total->plus($bill->discount);
@@ -45,9 +77,6 @@
     $address = $customer?->address ?: $customer?->area;
     $units = $bill->lines->sum('quantity');
 
-    // The optional columns this business prints (Settings, Bills & printing).
-    // The net bill keeps its own fixed set apart from batch and form.
-    $shows = fn (string $column) => $business->invoiceShows($column);
     // Columns between Qty and Total on the plain invoice, for the
     // "Sub total" cell under them.
     // MRP beside the trade price is a distributor's column: a pharmacy's
@@ -138,7 +167,12 @@
             <tr class="border-y border-gray-900 bg-gray-50 text-left align-bottom">
                 <th class="w-7 px-1 py-1.5 text-center font-semibold">S#</th>
                 @if ($asNet) <th class="w-36 px-1 py-1.5 font-semibold">Code</th> @endif
-                @if ($shows('batch')) <th class="w-20 px-1 py-1.5 font-semibold">Batch no.</th> @endif
+                @if ($batchCol)
+                    <th class="w-24 px-1 py-1.5 font-semibold">
+                        @if ($shows('batch')) Batch no. @endif
+                        @if ($shows('expiry')) <span class="block">Expiry</span> @endif
+                    </th>
+                @endif
                 <th class="px-1 py-1.5 font-semibold">Description</th>
                 @if ($shows('form')) <th class="w-16 px-1 py-1.5 font-semibold">Form</th> @endif
                 @if ($asNet)
@@ -158,34 +192,53 @@
             </tr>
         </thead>
         <tbody>
-            @foreach ($rows as ['line' => $line, 'rate' => $rate, 'off' => $off, 'amount' => $amount])
-                @if ($asNet)
+            @if ($asNet)
+                @php($serial = 0)
+                @foreach ($rows as ['line' => $line, 'first' => $first, 'batch' => $part, 'qty' => $qty, 'rate' => $rate, 'off' => $off, 'amount' => $amount])
                     <tr class="border-b border-gray-200 align-top">
-                        <td class="px-1 py-1 text-center tabular-nums text-gray-600">{{ $loop->iteration }}</td>
+                        <td class="px-1 py-1 text-center tabular-nums text-gray-600">{{ $first ? ++$serial : '' }}</td>
                         {{-- The product's code run together with the trade price
                              it was sold at, five figures wide: 8512402291389 at
                              80.00 reads 851240229138900080. --}}
                         <td class="whitespace-nowrap px-1 py-1 font-mono text-[11px]">{{ ($line->product?->code ?? '') . $padded($line->unit_price) }}</td>
-                        @if ($shows('batch')) <td class="px-1 py-1 font-mono text-[11px]">{{ $line->batch_no ?? '—' }}</td> @endif
+                        @if ($batchCol)
+                            <td class="px-1 py-1 text-[11px]">
+                                @include('business.pos.slips.batches', ['part' => $part])
+                            </td>
+                        @endif
                         <td class="px-1 py-1 font-medium">{{ $line->name }} @if ($business->bill_show_generic && filled($line->product?->generic_name)) <span class="block text-[11px] font-normal italic text-gray-600">{{ $line->product->genericLabel() }}</span> @endif</td>
                         @if ($shows('form')) <td class="px-1 py-1 text-gray-600">{{ $line->product?->dosage_form ?? '' }}</td> @endif
-                        <td class="px-1 py-1 text-center tabular-nums">{{ $line->quantityLabel() }}</td>
+                        <td class="px-1 py-1 text-center tabular-nums">{{ $qty }}</td>
                         <td class="px-1 py-1 text-right tabular-nums">{{ $rs($rate) }}</td>
                         <td class="px-1 py-1 text-right tabular-nums text-gray-600">− {{ $rs($off) }}</td>
                         <td class="px-1 py-1 text-right font-medium tabular-nums">{{ $rs($amount) }}</td>
                     </tr>
-                @else
-                    @foreach ($line->printedRows() as $row)
+                @endforeach
+            @else
+                @foreach ($bill->lines as $line)
+                    @php($parts = $batches[$line->id] ?? [])
+                    @foreach ($line->printedRows($parts) as $row)
+                        {{-- A new batch is a row of its own, named again: the
+                             customer checks each carton against its row. --}}
+                        @php($part = $row['batch'] ?? $parts[0] ?? null)
+                        @php($named = $row['first'] || ($row['batch'] ?? null) !== $before)
+                        @php($before = $row['batch'] ?? null)
                         <tr @class(['align-top', 'border-b border-gray-200' => $loop->last])>
                             <td class="px-1 py-1 text-center tabular-nums text-gray-600">{{ $row['first'] ? $loop->parent->iteration : '' }}</td>
-                            @if ($shows('batch')) <td class="px-1 py-1 font-mono text-[11px]">{{ $row['first'] ? ($line->batch_no ?? '—') : '' }}</td> @endif
+                            @if ($batchCol)
+                                <td class="px-1 py-1 text-[11px]">
+                                    @if ($named)
+                                        @include('business.pos.slips.batches', ['part' => $part])
+                                    @endif
+                                </td>
+                            @endif
                             <td class="px-1 py-1">
-                                @if ($row['first']) <span class="font-medium">{{ $line->name }}</span> @if ($business->bill_show_generic && filled($line->product?->generic_name)) <span class="block text-[11px] font-normal italic text-gray-600">{{ $line->product->genericLabel() }}</span> @endif @endif
+                                @if ($named) <span class="font-medium">{{ $line->name }}</span> @if ($business->bill_show_generic && filled($line->product?->generic_name)) <span class="block text-[11px] font-normal italic text-gray-600">{{ $line->product->genericLabel() }}</span> @endif @endif
                                 @if ($row['unit'])
                                     <span class="block text-[11px] text-gray-500">{{ $row['unit'] }}</span>
                                 @endif
                             </td>
-                            @if ($shows('form')) <td class="px-1 py-1 text-gray-600">{{ $row['first'] ? ($line->product?->dosage_form ?? '') : '' }}</td> @endif
+                            @if ($shows('form')) <td class="px-1 py-1 text-gray-600">{{ $named ? ($line->product?->dosage_form ?? '') : '' }}</td> @endif
                             @if ($shows('scheme')) <td class="px-1 py-1 text-center tabular-nums">0</td> @endif
                             <td class="whitespace-nowrap px-1 py-1 text-center tabular-nums">{{ $row['qty'] }}</td>
                             @if ($showsMrp)
@@ -200,8 +253,8 @@
                             <td class="px-1 py-1 text-right font-medium tabular-nums">{{ $rs($row['amount']) }}</td>
                         </tr>
                     @endforeach
-                @endif
-            @endforeach
+                @endforeach
+            @endif
         </tbody>
         <tfoot>
             @if ($asNet)
@@ -211,7 +264,7 @@
                      the column it adds up. --}}
                 <tr class="border-b border-gray-900 font-semibold">
                     <td class="px-1 py-1.5"></td>
-                    <td class="px-1 py-1.5" colspan="{{ 2 + ($shows('batch') ? 1 : 0) + ($shows('form') ? 1 : 0) }}">
+                    <td class="px-1 py-1.5" colspan="{{ 2 + ($batchCol ? 1 : 0) + ($shows('form') ? 1 : 0) }}">
                         Total items {{ $bill->lines->count() }}
                         <span class="font-normal text-gray-600">·</span>
                         Receivable <span class="text-sm font-bold tabular-nums">Rs. {{ $rs($bill->total) }}</span>
@@ -221,7 +274,7 @@
                     <td class="px-1 py-1.5 text-right tabular-nums">{{ $rs(\App\Support\Money::sum($rows->pluck('amount'))) }}</td>
                 </tr>
                 <tr>
-                    <td class="px-1 pb-1.5 pt-1 text-[11px] text-gray-600" colspan="{{ 7 + ($shows('batch') ? 1 : 0) + ($shows('form') ? 1 : 0) }}">
+                    <td class="px-1 pb-1.5 pt-1 text-[11px] text-gray-600" colspan="{{ 7 + ($batchCol ? 1 : 0) + ($shows('form') ? 1 : 0) }}">
                         Amounts are at MRP less {{ $percent }}% and are shown for reference. The receivable beside the item
                         count is the amount of this bill.
                     </td>
@@ -229,7 +282,7 @@
             @else
             <tr class="border-b border-gray-900 font-semibold">
                 <td class="px-1 py-1.5"></td>
-                <td class="px-1 py-1.5" colspan="{{ 1 + ($shows('batch') ? 1 : 0) + ($shows('form') ? 1 : 0) }}">{{ $bill->lines->count() }} {{ Str::plural('item', $bill->lines->count()) }}</td>
+                <td class="px-1 py-1.5" colspan="{{ 1 + ($batchCol ? 1 : 0) + ($shows('form') ? 1 : 0) }}">{{ $bill->lines->count() }} {{ Str::plural('item', $bill->lines->count()) }}</td>
                     @if ($shows('scheme')) <td class="px-1 py-1.5 text-center tabular-nums">0</td> @endif
                     <td class="px-1 py-1.5 text-center tabular-nums">{{ $units }}</td>
                     @if ($priceCols > 0) <td class="px-1 py-1.5 text-right" colspan="{{ $priceCols }}">Sub total</td> @endif

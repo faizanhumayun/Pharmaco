@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Business;
 
 use App\Domain\Companies\Actions\CreateCompany;
 use App\Domain\Companies\Actions\RecordCompanyPayment;
+use App\Domain\Companies\Actions\RecordOpeningDue;
 use App\Domain\Companies\Actions\SetCompanyActive;
 use App\Domain\Companies\CompanyPurchases;
 use App\Domain\Companies\CompanySales;
@@ -16,6 +17,7 @@ use App\Enums\TransactionType;
 use App\Exceptions\LedgerException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Business\SetCompanyActiveRequest;
+use App\Http\Requests\Business\StoreOpeningDueRequest;
 use App\Models\Business;
 use App\Models\Company;
 use App\Models\CompanyAudit;
@@ -266,7 +268,7 @@ class CompanyController extends Controller
         Company $company,
         RecordCompanyPayment $action,
     ): RedirectResponse {
-        $this->authorize('create', [DailyEntry::class, $business]);
+        $this->authorize('payCompanies', $business);
 
         abort_if($company->business_id !== $business->id, 403);
 
@@ -295,6 +297,26 @@ class CompanyController extends Controller
             Money::of(str_replace([',', ' '], '', $data['amount']))->format(),
             $company->name,
             $entry->business_date->format('j M Y'),
+        ));
+    }
+
+    /** What the company was already owed when the business started here. */
+    public function openingDue(StoreOpeningDueRequest $request, Business $business, Company $company, RecordOpeningDue $action): RedirectResponse
+    {
+        abort_if($company->business_id !== $business->id, 404);
+
+        $amount = Money::of(str_replace(',', '', $request->validated('due_amount')) ?: '0');
+        $how = $request->validated('due_how');
+
+        try {
+            $action->handle($business, $company, $amount, $how, $request->user(), $request->validated('due_note'));
+        } catch (LedgerException $e) {
+            return back()->withInput()->withErrors(['due_amount' => $e->getMessage()], 'openingDue');
+        }
+
+        return back()->with('status', sprintf(
+            $how === 'reduce' ? 'Rs. %s taken off what is owed to %s.' : 'Rs. %s added to what is owed to %s.',
+            $amount->format(), $company->name,
         ));
     }
 
@@ -359,6 +381,8 @@ class CompanyController extends Controller
             'company' => $company,
             'rows' => $rows,
             'showReversals' => $showReversals,
+            'openingDue' => app(RecordOpeningDue::class)->recorded($company),
+            'unnamedDue' => app(RecordOpeningDue::class)->unnamed($business),
             'dayClosed' => $business->isDayClosed($business->today()),
             'stock' => $this->stockOf($business, $company, $stock),
             'balance' => $company->account

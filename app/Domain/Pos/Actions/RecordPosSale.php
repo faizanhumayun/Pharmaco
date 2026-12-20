@@ -4,14 +4,13 @@ namespace App\Domain\Pos\Actions;
 
 use App\Domain\Daily\DayWriter;
 use App\Domain\Pos\BillLines;
+use App\Domain\Stock\Actions\RecordStockMovements;
 use App\Domain\Stock\StockLedger;
-use App\Enums\StockMovementType;
 use App\Exceptions\LedgerException;
 use App\Models\Business;
 use App\Models\BusinessPaymentMethod;
 use App\Models\Pharmacy;
 use App\Models\PosBill;
-use App\Models\StockMovement;
 use App\Models\User;
 use App\Support\Money;
 use Illuminate\Support\Carbon;
@@ -38,10 +37,11 @@ class RecordPosSale
         private readonly DayWriter $day,
         private readonly StockLedger $stock,
         private readonly BillLines $lines,
+        private readonly RecordStockMovements $movements,
     ) {}
 
     /**
-     * @param  array<int, array{product_id: int, quantity: int, loose?: int, unit_price: string}>  $items
+     * @param  array<int, array{product_id: int, quantity: int, loose?: int, unit_price: string, batch?: ?string, price_key?: ?string}>  $items
      * @param  BusinessPaymentMethod|null  $via  how the money was taken; null is cash
      */
     public function handle(
@@ -118,26 +118,11 @@ class RecordPosSale
                 'created_by' => $by->id,
             ]);
 
-            foreach ($lines as $line) {
-                $bill->lines()->create($line);
-            }
+            $written = array_map(fn (array $line) => $bill->lines()->create(BillLines::saved($line)), $lines);
 
-            // Out of stock, against the bill, so the movement says which sale.
-            foreach ($bill->lines as $line) {
-                StockMovement::create([
-                    'business_id' => $business->id,
-                    'company_product_id' => $line->company_product_id,
-                    'business_date' => $date->toDateString(),
-                    'type' => StockMovementType::Sale,
-                    'packs' => -$line->quantity,
-                    'loose' => -$line->loose_quantity,
-                    'unit_cost' => $line->unit_cost->toDecimal(),
-                    'source_type' => $bill->getMorphClass(),
-                    'source_id' => $bill->id,
-                    'note' => 'Sold on bill '.$bill->reference(),
-                    'created_by' => $by->id,
-                ]);
-            }
+            // Out of stock, against the bill, batch by batch, so the movement says
+            // which sale took what from which batch.
+            $this->movements->forBill($bill, $by, BillLines::picks($lines, $written));
 
             // Refused here, after the movements and inside the transaction, so
             // a sale of what is not there undoes itself completely.

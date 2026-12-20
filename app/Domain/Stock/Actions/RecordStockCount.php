@@ -161,7 +161,7 @@ class RecordStockCount
             $prices = [
                 // As typed, else what this batch came in at, else today's rate.
                 'unit_cost' => $sent[$k]['unit_cost'] ?? $batch['unit_cost']?->toDecimal() ?? $rate,
-                'mrp' => $sent[$k]['mrp'] ?? $mrp,
+                'mrp' => $sent[$k]['mrp'] ?? $batch['mrp']?->toDecimal() ?? $mrp,
             ];
             unset($sent[$k]);
             $dated += $batch['packs'] * $per + $batch['loose'];

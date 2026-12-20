@@ -181,7 +181,10 @@ class DailyEntryController extends Controller
             'cogs' => $entry?->costOfGoodsSold() ?? $zero,
             'gross_profit' => $entry?->gross_profit ?? $zero,
             'margin' => $entry?->marginPercent(),
-            'purchases' => Money::sum($purchases->pluck('amount')),
+            // Stock the business already had is not the day's buying.
+            'opening_stock' => $opening = Money::sum($purchases->where('is_opening', true)->pluck('owner_paid')),
+            'purchases' => Money::sum($purchases->pluck('amount'))->minus($opening),
+            'purchases_by_owner' => Money::sum($purchases->where('is_opening', false)->pluck('owner_paid')),
             'purchases_paid' => Money::sum($purchases->pluck('paid')),
             // Still owed on today's own invoices; paying more than one cost is
             // a payment against earlier bills, not a negative here.
@@ -232,7 +235,7 @@ class DailyEntryController extends Controller
             'totals' => $totals,
             'closed' => $business->isDayClosed($day),
             'seesProfit' => $request->user()->can('viewReports', $business),
-            'history' => $entry !== null ? $history->forDailyEntry($entry) : collect(),
+            'history' => $entry !== null ? $history->forDailyEntry($entry, withProfit: $request->user()->can('viewReports', $business)) : collect(),
         ]);
     }
 

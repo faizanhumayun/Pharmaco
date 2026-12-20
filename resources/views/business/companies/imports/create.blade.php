@@ -8,11 +8,16 @@
 
 <x-workspace-layout :business="$business">
     <x-slot name="header">
+        {{-- Company accounts are not open to everyone who may import. --}}
+        @cannot('configure', $business)
+            <x-back-link :href="route('businesses.products.index', $business)" label="Products" />
+        @else
         @if ($company)
             <x-back-link :href="route('businesses.companies.show', [$business, $company])" :label="$company->name" />
         @else
             <x-back-link :href="route('businesses.companies.index', $business)" label="All companies" />
         @endif
+        @endcannot
         <h1 class="text-xl font-semibold text-gray-900">
             Import a price list @if ($company) — {{ $company->name }} @endif
         </h1>
@@ -60,6 +65,10 @@
                             <div>
                                 <x-input-label for="company_id" value="Company" />
                                 <select id="company_id" name="company_id" required @disabled($companies->isEmpty())
+                                        {{-- A company added over a page with a file already chosen: no refresh, so it joins here. --}}
+                                        x-data x-on:company-added.window="$el.disabled = false;
+                                            [...$el.options].some(o => o.value === String($event.detail.id)) || $el.add(new Option($event.detail.name, $event.detail.id));
+                                            $el.value = String($event.detail.id); $nextTick(() => $el._kebabSync?.())"
                                         class="mt-1 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-emerald-600 focus:ring-emerald-600 disabled:bg-gray-100">
                                     <option value="">Select company</option>
                                     @foreach ($companies as $option)

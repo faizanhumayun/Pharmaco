@@ -102,6 +102,20 @@ class DailyEntryPostingService
          * something other than a single "unallocated" figure.
          */
         foreach ($this->purchaseAllocations($entry, $payables) as $allocation) {
+            // The owner's own money: their investment, never the drawer's cash.
+            $add(
+                $allocation['opening'] ? TransactionType::OpeningStock : TransactionType::PurchaseByOwner,
+                $allocation['owner'],
+                AccountCode::Stock, AccountCode::OwnerCapital,
+                ($allocation['opening'] ? 'Opening stock — ' : 'Purchase paid by the owner — ').$allocation['label'],
+            );
+
+            $add(
+                TransactionType::OwnerCapital, $allocation['owner_excess'],
+                $allocation['account'], AccountCode::OwnerCapital,
+                'Paid by the owner against earlier bills — '.$allocation['label'],
+            );
+
             $add(
                 TransactionType::PurchaseCash, $allocation['covered'],
                 AccountCode::Stock, AccountCode::Cash,
@@ -275,19 +289,22 @@ class DailyEntryPostingService
      * Falls back to a single unattributed allocation when the day was entered
      * as plain totals, so a quick day stays quick.
      *
-     * @return array<int, array{label: string, account: AccountCode|string, covered: Money, pending: Money, excess: Money}>
+     * @return array<int, array{label: string, account: AccountCode|string, covered: Money, pending: Money, excess: Money, owner: Money, owner_excess: Money, opening: bool}>
      */
     private function purchaseAllocations(DailyEntry $entry, AccountCode|string $payables): array
     {
         $lines = $entry->purchaseLines()->with('company.account')->get();
 
         if ($lines->isEmpty()) {
-            return [$this->split(
-                $entry->company_note ?: 'companies',
-                $payables,
-                $entry->purchaseNet(),
-                $entry->purchase_paid,
-            )];
+            return [[
+                ...$this->split(
+                    $entry->company_note ?: 'companies',
+                    $payables,
+                    $entry->purchaseNet(),
+                    $entry->purchase_paid,
+                ),
+                'owner' => Money::zero(), 'owner_excess' => Money::zero(), 'opening' => false,
+            ]];
         }
 
         $discounts = $this->allocate(
@@ -295,12 +312,23 @@ class DailyEntryPostingService
             $lines->map(fn (PurchaseLine $l) => $l->amount)->all()
         );
 
-        return $lines->values()->map(fn (PurchaseLine $line, int $index) => $this->split(
-            $line->label(),
-            $line->company?->account?->code ?? $payables,
-            $line->amount->minus($discounts[$index]),
-            $line->paid,
-        ))->all();
+        return $lines->values()->map(function (PurchaseLine $line, int $index) use ($discounts, $payables) {
+            $net = $line->amount->minus($discounts[$index]);
+            // What the owner paid comes off first; the drawer pays the rest.
+            $owner = $line->owner_paid->greaterThan($net) ? $net : $line->owner_paid;
+
+            return [
+                ...$this->split(
+                    $line->label(),
+                    $line->company?->account?->code ?? $payables,
+                    $net->minus($owner),
+                    $line->paid,
+                ),
+                'owner' => $owner,
+                'owner_excess' => $line->owner_paid->minus($owner),
+                'opening' => $line->is_opening,
+            ];
+        })->all();
     }
 
     /**

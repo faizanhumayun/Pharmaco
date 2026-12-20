@@ -67,11 +67,21 @@ final class OpeningPosition
         return $ratio !== null && $ratio > $threshold;
     }
 
+    /**
+     * Whether every figure is zero: a business starting from nothing.
+     *
+     * Asked of the figures, not the totals — amounts that cancel out still
+     * have a journal to post.
+     */
     public function isEmpty(): bool
     {
-        return $this->assets->isZero()
-            && $this->liabilities->isZero()
-            && $this->equity->isZero();
+        foreach ($this->amounts as $amount) {
+            if (! $amount->isZero()) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

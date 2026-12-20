@@ -34,8 +34,11 @@
         'The day' => array_filter([
             // Closing a day is part of its Daily Log: Business standing and Close day.
             $tab('Daily Log', 'businesses.daily.index',   'businesses.daily.*',     $user->can('viewAny', [\App\Models\DailyEntry::class, $business])),
+            // Counted inside the Daily Log by anyone who has one.
+            $tab('Count the drawer', 'businesses.closing.count', 'businesses.closing.count', $user->can('reconcile', [\App\Models\DailyClosing::class, $business])
+                && ! $user->can('viewAny', [\App\Models\DailyEntry::class, $business])),
             $tab('Expenses',    'businesses.expenses.index','businesses.expenses.*',  $user->can('configure', $business)),
-            $tab('Bill Collection', 'businesses.collections.index','businesses.collections.*', $user->can('viewAny', [\App\Models\DailyEntry::class, $business])),
+            $tab('Sales Bill', 'businesses.collections.index','businesses.collections.*', $user->can('viewAny', [\App\Models\DailyEntry::class, $business])),
         ]),
         'Stock' => array_filter([
             $tab('Products',    'businesses.products.index','businesses.products.*',  $user->can('viewProducts', $business)),
@@ -90,7 +93,7 @@
 
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
-    <body class="side-{{ $business->business_type->value }} accent-{{ $business->accentColour()->value }} font-sans antialiased">
+    <body class="side-{{ $business->business_type->value }} accent-{{ $business->accentColour()->value }} font-sans antialiased" data-workspace="{{ $business->id }}">
         <div @class(['bg-app', 'min-h-screen' => ! $fill, 'flex h-screen flex-col overflow-hidden' => $fill])>
             @include('partials.mirror-banner')
             @unless ($focus)
@@ -326,10 +329,9 @@
                     @endif
 
                     @if ($addStock)
-                        {{-- Opens in its own tab, like the counter: a delivery is
-                             checked in alongside whatever was already open. --}}
-                        <a href="{{ route($addStock['route'], $business) }}" target="_blank"
-                           title="Opens Add stock in a new tab"
+                        {{-- In the same window: what is typed there is kept, so
+                             it can be left and come back to at any time. --}}
+                        <a href="{{ route($addStock['route'], $business) }}"
                            class="my-1 ms-2 inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-emerald-600 bg-white px-3 py-1.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-50">
                             <span aria-hidden="true" class="text-base leading-none">+</span>
                             {{ $addStock['label'] }}
@@ -339,7 +341,7 @@
                     @if ($counter)
                         {{-- The counter opens in its own tab: the till is a place you
                              stand at all day, and the back office stays where it was. --}}
-                        <a href="{{ route($counter['route'], $business) }}" target="_blank"
+                        <a href="{{ route($counter['route'], $business) }}" target="_blank" rel="opener"
                            title="Opens POS in a new tab. A POS tab that is already open moves its bill to the new tab and closes."
                            class="my-1 {{ $addStock || $notice ? 'ms-2' : 'ms-auto' }} inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700">
                             <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">

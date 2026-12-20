@@ -24,7 +24,7 @@ class CompanyPurchases
     /**
      * Keyed by company id. With dates, only the invoices of those days.
      *
-     * @return Collection<int, array{invoices: int, billed: Money, paid: Money, outstanding: Money, last: ?string}>
+     * @return Collection<int, array{invoices: int, billed: Money, paid: Money, outstanding: Money, opening: Money, last: ?string}>
      */
     public function totals(Business $business, ?string $from = null, ?string $to = null): Collection
     {
@@ -39,14 +39,19 @@ class CompanyPurchases
             ->get()
             ->groupBy('company_id')
             ->map(function (Collection $lines) {
-                $billed = Money::sum($lines->pluck('amount'));
-                $paid = Money::sum($lines->pluck('paid'));
+                // Opening stock was not bought through the shop: only what was
+                // still owed on it counts as a bill here.
+                $opening = Money::sum($lines->where('is_opening', true)->pluck('owner_paid'));
+                $billed = Money::sum($lines->pluck('amount'))->minus($opening);
+                $paid = Money::sum($lines->map(fn (PurchaseLine $l) => $l->settled()))->minus($opening);
+                $lines = $lines->reject(fn (PurchaseLine $l) => $l->is_opening && ! $l->pending()->isPositive());
 
                 return [
                     'invoices' => $lines->count(),
                     'billed' => $billed,
                     'paid' => $paid,
                     'outstanding' => $billed->minus($paid),
+                    'opening' => $opening,
                     'last' => $lines
                         ->map(fn (PurchaseLine $l) => $l->dailyEntry?->business_date)
                         ->filter()
@@ -63,6 +68,7 @@ class CompanyPurchases
             'billed' => Money::zero(),
             'paid' => Money::zero(),
             'outstanding' => Money::zero(),
+            'opening' => Money::zero(),
             'last' => null,
         ];
     }

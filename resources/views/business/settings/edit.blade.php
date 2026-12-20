@@ -233,7 +233,7 @@
                                     <x-input-label value="Columns on the A4 invoice" />
                                     <p class="text-xs text-gray-500">
                                         Untick a column to leave it off the A4 invoice. S#, description, quantity and total
-                                        always print. The net bill and the till slip are not affected.
+                                        always print. On the net bill only batch, expiry and form follow this. The till slip is not affected.
                                     </p>
                                     <input type="hidden" name="invoice_columns_sent" value="1">
                                     <div class="mt-2 flex flex-wrap gap-2">

@@ -33,12 +33,18 @@
                 @endforeach
             </nav>
 
+            <span class="flex flex-wrap items-center gap-2">
+            @can('recordOwnerEquity', $business)
+                <a href="{{ route('businesses.opening-stock', $business) }}" title="Deliveries entered as purchases that were your opening stock"
+                   class="rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-gray-300 hover:bg-gray-50">Opening stock</a>
+            @endcan
             @can('configure', $business)
                 <button type="button" x-data x-on:click="$dispatch('add-company')"
                         class="rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800">
                     Add a company
                 </button>
             @endcan
+            </span>
         </div>
 
         <x-filter-bar submit="Search" class="mb-4" :active="$search !== '' || $status !== 'active' || $sort !== 'name' || $from || $to"
@@ -192,6 +198,10 @@
                                          stock are kept, and it can be made active again. --}}
                                     <td class="whitespace-nowrap px-4 py-2 text-right">
                                         <x-actions-menu label="Actions for {{ $company->name }}">
+                                            @can('recordOwnerEquity', $business)
+                                                <a href="{{ route('businesses.companies.show', [$business, $company, 'pending' => 1]) }}" role="menuitem"
+                                                   class="block px-3 py-2 text-sm text-gray-800 hover:bg-gray-50">Add pending amount</a>
+                                            @endcan
                                             @can('importProducts', $business)
                                                 <a href="{{ route('businesses.companies.imports.create', [$business, $company]) }}" role="menuitem"
                                                    class="block px-3 py-2 text-sm text-gray-800 hover:bg-gray-50">Import price list</a>

@@ -93,6 +93,8 @@ class DayWriter
             'invoice_no' => $l->invoice_no ?? '',
             'amount' => $l->amount->toDecimal(),
             'paid' => $l->paid->toDecimal(),
+            'owner_paid' => $l->owner_paid->toDecimal(),
+            'is_opening' => $l->is_opening,
         ])->values()->all();
 
         $data['sales'] = $entry->saleLines->map(fn ($l) => [

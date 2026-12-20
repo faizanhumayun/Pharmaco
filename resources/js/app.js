@@ -6,8 +6,14 @@ import { startKebabSelects } from './kebab-select';
 import { startDateFields } from './date-fields';
 import { startLiveFilters } from './live-filters';
 import { startListKeys } from './list-keys';
+import { startPopUps } from './pop-ups';
+import { startAppWindow } from './app-window';
+import './keep';
 
 window.Alpine = Alpine;
+
+startPopUps();
+startAppWindow();
 
 Alpine.start();
 

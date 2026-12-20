@@ -206,6 +206,9 @@ Route::middleware(['auth', 'business'])
         // day stays the one financial document.
         Route::get('pos', [PosController::class, 'index'])->name('pos.index');
         Route::post('pos/bills', [PosController::class, 'store'])->name('pos.store');
+        // The bill on the till and not saved yet: each person's own.
+        Route::put('pos/unfinished', [\App\Http\Controllers\Business\UnfinishedBillController::class, 'keep'])->name('pos.unfinished.keep');
+        Route::delete('pos/unfinished', [\App\Http\Controllers\Business\UnfinishedBillController::class, 'clear'])->name('pos.unfinished.clear');
         Route::get('pos/bills/{posBill}', [PosController::class, 'receipt'])->name('pos.receipt');
 
         // Correcting a saved bill. The page is also the bill's history: every
@@ -227,11 +230,16 @@ Route::middleware(['auth', 'business'])
         Route::get('team', [TeamController::class, 'index'])->name('team.index');
         Route::post('team', [TeamController::class, 'store'])->name('team.store');
         Route::patch('team/{member}', [TeamController::class, 'update'])->name('team.update');
+        Route::put('team/{member}/password', [TeamController::class, 'password'])->name('team.password');
 
         // Read-only window on the ledger: inspect and drill into the figures
         // every other screen is derived from.
         Route::get('ledger', [LedgerController::class, 'index'])->name('ledger');
         Route::get('ledger/{code}', [LedgerController::class, 'show'])->name('ledger.account');
+
+        // Deliveries entered as purchases that were the opening stock.
+        Route::get('opening-stock', [\App\Http\Controllers\Business\OpeningStockController::class, 'show'])->name('opening-stock');
+        Route::post('opening-stock', [\App\Http\Controllers\Business\OpeningStockController::class, 'store'])->name('opening-stock.store');
 
         Route::get('companies', [CompanyController::class, 'index'])->name('companies.index');
         Route::post('companies', [CompanyController::class, 'store'])->name('companies.store');
@@ -239,6 +247,8 @@ Route::middleware(['auth', 'business'])
         Route::get('companies/{company}/bills/{purchaseLine}', [CompanyController::class, 'bill'])->name('companies.bill');
         // Money paid to a company against its pending balance.
         Route::post('companies/{company}/pay', [CompanyController::class, 'pay'])->name('companies.pay');
+        // What it was already owed when the business started here.
+        Route::post('companies/{company}/opening-due', [CompanyController::class, 'openingDue'])->name('companies.opening-due');
         // Switched off (a company entered twice, or no longer bought from) or back on.
         // Nothing is removed: it only stops being offered for new work.
         Route::post('companies/{company}/active', [CompanyController::class, 'setActive'])->name('companies.active');
@@ -333,6 +343,9 @@ Route::middleware(['auth', 'business'])
         Route::get('stock/receive', [DirectDeliveryController::class, 'create'])->name('stock.receive');
         Route::post('stock/receive', [DirectDeliveryController::class, 'store'])->name('stock.receive.store');
         Route::post('stock/receive/product', [DirectDeliveryController::class, 'storeProduct'])->name('stock.receive.product');
+        // What is typed there and not saved yet, kept per person and company.
+        Route::put('stock/receive/unfinished', [\App\Http\Controllers\Business\UnfinishedDeliveryController::class, 'keep'])->name('stock.receive.unfinished.keep');
+        Route::delete('stock/receive/unfinished/{unfinishedDelivery}', [\App\Http\Controllers\Business\UnfinishedDeliveryController::class, 'discard'])->name('stock.receive.unfinished.discard');
 
         // What the market owes, and cash brought back against it.
         Route::get('collections', [CollectionController::class, 'index'])->name('collections.index');
@@ -363,6 +376,8 @@ Route::middleware(['auth', 'business'])
 
         Route::prefix('closing')->name('closing.')->controller(DailyClosingController::class)->group(function () {
             Route::get('/', 'index')->name('index');
+            // The drawer on its own, for the counter.
+            Route::get('count', 'count')->name('count');
             Route::get('day/{date?}', 'show')->name('show');
             Route::post('day/{date}/reconcile', 'reconcile')->name('reconcile');
             Route::post('day/{date}/finalize', 'finalize')->name('finalize');

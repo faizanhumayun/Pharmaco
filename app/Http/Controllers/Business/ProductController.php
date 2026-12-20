@@ -342,7 +342,7 @@ class ProductController extends Controller
     /**
      * A correction by hand: opening stock, breakage, expiry, a recount.
      *
-     * Owner-only, like counting — recording what is there without a delivery
+     * Not for whoever enters the day, like counting — recording what is there without a delivery
      * behind it is a declaration, not data entry.
      */
     public function adjustStock(
@@ -441,7 +441,14 @@ class ProductController extends Controller
             $count = DB::transaction(function () use ($counts, $resolve, $business, $product, $validated, $request) {
                 $count = $counts->handle($business, $product, null, $request->user(), $validated['note'], 0, $validated['batches']);
 
-                return $count->isOpen() ? $resolve->approve($count, $request->user(), $validated['note']) : $count;
+                if ($count->isOpen()) {
+                    return $resolve->approve($count, $request->user(), $validated['note']);
+                }
+
+                // The total agrees; the batches may still have been found otherwise.
+                $resolve->redate($count, $request->user());
+
+                return $count;
             });
         } catch (RuntimeException $e) {
             return back()->withInput()->withErrors(['count' => $e->getMessage()]);
@@ -450,7 +457,7 @@ class ProductController extends Controller
         $stock = app(StockLedger::class);
 
         return back()->with('status', $count->status === StockCount::AGREED
-            ? 'The shelf matches the records. Nothing was changed.'
+            ? 'The total matches the records. Each batch is now as it was counted.'
             : sprintf('Stock counted. It is now %s.', $product->stockLabel($stock->onHand($business, $product), $stock->looseOnHand($business, $product))));
     }
 }

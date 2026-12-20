@@ -178,7 +178,7 @@ class DailyEntry extends Model
      */
     public function purchasePending(): Money
     {
-        $pending = $this->purchaseNet()->minus($this->purchase_paid);
+        $pending = $this->purchaseNet()->minus($this->purchasePaidByOwner())->minus($this->purchase_paid);
 
         return $pending->isNegative() ? Money::zero() : $pending;
     }
@@ -191,9 +191,15 @@ class DailyEntry extends Model
      */
     public function purchaseExcess(): Money
     {
-        $excess = $this->purchase_paid->minus($this->purchaseNet());
+        $excess = $this->purchase_paid->minus($this->purchaseNet()->minus($this->purchasePaidByOwner()));
 
         return $excess->isNegative() ? Money::zero() : $excess;
+    }
+
+    /** Of the day's bills, what the owner's own money covered. */
+    public function purchasePaidByOwner(): Money
+    {
+        return Money::sum($this->purchaseLines->pluck('owner_paid'));
     }
 
     public function hasPurchaseDetail(): bool

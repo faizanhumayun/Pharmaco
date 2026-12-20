@@ -17,7 +17,7 @@ class DailyClosingPolicy
     /** Counting the cash is part of entering the day; agreeing it is right is not. */
     public function reconcile(User $user, Business $business): bool
     {
-        return $this->allows($user, $business, Permission::ClosingView);
+        return $this->allows($user, $business, Permission::ClosingCount);
     }
 
     public function finalize(User $user, Business $business): bool

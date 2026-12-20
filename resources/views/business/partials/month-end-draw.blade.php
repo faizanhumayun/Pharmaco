@@ -72,7 +72,7 @@
                     <dd class="flex items-center gap-3">
                         <span @class(['font-mono text-2xl font-semibold tabular-nums', 'text-emerald-800' => $draw['canTake']->isPositive(), 'text-gray-500' => ! $draw['canTake']->isPositive()])>{{ $rs($draw['canTake']) }}</span>
                         @if ($draw['canTake']->isPositive())
-                            @can('viewLedger', $business)
+                            @can('recordOwnerEquity', $business)
                                 <button type="button" x-data x-on:click="$dispatch('open-drawer', 'add-expense')"
                                         class="rounded-md bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800">
                                     Record withdrawal
@@ -125,7 +125,7 @@
     </div>
 </x-panel>
 
-@can('viewLedger', $business)
+@can('recordOwnerEquity', $business)
     @if ($draw['canTake']->isPositive())
         <x-add-expense-drawer :business="$business" kind="withdrawal"
                               :amount="$draw['canTake']->toDecimal()" :date="$draw['to']->toDateString()" />

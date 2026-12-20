@@ -14,6 +14,8 @@
     'skipped' => ['Skipped', 'bg-amber-50 text-amber-800 ring-amber-600/20'],
 ])
 @php($trade = ! $business->sellsAtMrp())
+{{-- Where each company sits in the list of choices, for the rows below. --}}
+@php($at = array_flip(array_map(fn ($c) => mb_strtolower($c['name']), $choices)))
 <x-app-layout>
     <x-slot name="header">
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -33,13 +35,14 @@
         </div>
     </x-slot>
 
-    <div class="w-full space-y-6 px-4 py-8 sm:px-6 lg:px-8" x-data="{ tab: 'products', only: 'all' }">
+    <div class="w-full space-y-6 px-4 py-8 sm:px-6 lg:px-8" x-data="oldPosImport(@js($choices), @js(json_decode((string) old('left_out', '[]'), true) ?: []))">
         <x-flash />
 
         {{-- What is going to be imported, and the choice of how much of it. --}}
         <form method="POST" action="{{ route('admin.businesses.import.commit', [$business, $import]) }}"
-              x-data="{ products: true, sending: false }" x-on:submit="sending = true">
+              x-on:submit="sending = true">
             @csrf
+            <input type="hidden" name="left_out" :value="JSON.stringify(leftOut())" value="[]">
             <x-panel title="Data to import"
                      description="Untick anything you do not want to import. Rows that already exist in the business are not changed or added again.">
                 @php($later = $plan['balances_possible'] ? '' : ' Saved until the opening balance is finalized.')
@@ -48,23 +51,79 @@
                         ['companies', 'Companies', number_format($t['companies_new']).' new', $t['companies_exist'] ? number_format($t['companies_exist']).' already exist' : 'Each gets its own account', true],
                         ['customers', 'Customers', number_format($t['customers_new']).' new', $t['customers_exist'] ? number_format($t['customers_exist']).' already exist' : 'Each gets its own account', true],
                         ['products', 'Products', number_format($t['products_new']).' new', trim(($t['products_exist'] ? number_format($t['products_exist']).' already exist' : '').($t['products_skipped'] ? ' · '.number_format($t['products_skipped']).' skipped' : ''), ' ·') ?: ($trade ? 'Trade price and MRP' : 'MRP only. A pharmacy has no trade price'), true],
-                        ['stock', 'Stock', number_format($t['stock_packs']).' packs'.($t['stock_loose'] ? ' + '.number_format($t['stock_loose']).' loose' : ''), 'In '.number_format($t['stock_lines']).' products. Value Rs. '.$rs($t['stock_value']).' at cost, with expiry and batch', true],
+                        ['stock', 'Stock', number_format($t['stock_packs']).' packs'.($t['stock_loose'] ? ' + '.number_format($t['stock_loose']).' loose' : ''), 'At cost, with expiry and batch', true],
                         ['customer_balances', 'Pending from customers', 'Rs. '.$rs($t['owed_by_customers']), number_format($t['customer_balances']).' customers with a balance. Leave unticked to import the names only.'.$later, true],
-                        ['company_balances', 'Pending to companies', 'Rs. '.$rs($t['owed_to_companies']), number_format($t['company_balances']).' companies with a balance. Leave unticked to import the names only.'.$later, true],
+                        ['company_balances', 'Pending to companies', 'Rs. '.$rs($t['owed_to_companies']), 'Leave unticked to import the names only.'.$later, true],
                     ] as [$key, $title, $figure, $note, $possible])
                         <label @class(['flex items-start gap-3 bg-white px-4 py-4', 'cursor-pointer' => $possible, 'opacity-60' => ! $possible])>
                             <input type="hidden" name="{{ $key }}" value="0">
                             <input type="checkbox" name="{{ $key }}" value="1" @checked($possible && ! str_ends_with($key, '_balances')) @disabled(! $possible)
+                                   @if ($key === 'companies') x-model="companies" @endif
                                    @if ($key === 'products') x-model="products" @endif
+                                   @if ($key === 'company_balances') x-model="owed" @endif
                                    @if ($key === 'stock') :disabled="! products" @endif
                                    class="mt-1 h-4 w-4 rounded border-gray-300 text-emerald-700 focus:ring-emerald-600">
                             <span class="min-w-0">
                                 <span class="block text-xs font-semibold uppercase tracking-wide text-gray-500">{{ $title }}</span>
-                                <span class="block text-lg font-semibold tabular-nums text-gray-900">{{ $figure }}</span>
+                                <span class="block text-lg font-semibold tabular-nums text-gray-900"
+                                      @if (in_array($key, ['companies', 'products', 'stock', 'company_balances'])) x-text="figure('{{ $key }}')" @endif>{{ $figure }}</span>
                                 <span class="block text-xs leading-snug text-gray-500">{{ $note }}</span>
                             </span>
                         </label>
                     @endforeach
+                </div>
+
+                {{-- Which companies. Two spellings of one company sit side by side. --}}
+                <div x-show="companies || products || owed" class="border-t border-gray-200 px-4 py-4 sm:px-6">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h3 class="text-sm font-semibold text-gray-900">Choose companies</h3>
+                            <p class="text-xs text-gray-500">
+                                <span x-text="picked().length + ' of ' + list.length + ' ticked.'">{{ count($choices) }} of {{ count($choices) }} ticked.</span>
+                                An unticked company is not imported, and neither are its products, stock or pending balance.
+                            </p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <input type="search" x-model="find" x-on:keydown.enter.prevent placeholder="Find a company" aria-label="Find a company"
+                                   class="rounded-md border-gray-300 py-1.5 text-sm shadow-sm focus:border-emerald-600 focus:ring-emerald-600">
+                            <button type="button" x-on:click="tickAll(true)"
+                                    class="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                                    x-text="find.trim() ? 'Tick shown' : 'Tick all'">Tick all</button>
+                            <button type="button" x-on:click="tickAll(false)"
+                                    class="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                                    x-text="find.trim() ? 'Untick shown' : 'Untick all'">Untick all</button>
+                        </div>
+                    </div>
+
+                    <div class="mt-3 grid max-h-96 gap-x-6 overflow-auto rounded-md border border-gray-200 p-3 sm:grid-cols-2 xl:grid-cols-3">
+                        <template x-for="(c, i) in list" :key="i">
+                            <label x-show="matches(c)" class="flex cursor-pointer items-start gap-2 rounded px-2 py-1.5 text-sm hover:bg-gray-50">
+                                <input type="checkbox" x-model="ticked[i]"
+                                       class="mt-0.5 h-4 w-4 rounded border-gray-300 text-emerald-700 focus:ring-emerald-600">
+                                <span class="min-w-0">
+                                    <span class="block font-medium" :class="ticked[i] ? 'text-gray-900' : 'text-gray-400 line-through'" x-text="c.name"></span>
+                                    <span class="block text-xs text-gray-500"
+                                          x-text="count(c.products) + (c.products === 1 ? ' new product' : ' new products') + (c.owed ? ' · Rs. ' + rupees(c.owed) + ' pending' : '') + (c.isNew ? '' : ' · already exists')"></span>
+                                </span>
+                            </label>
+                        </template>
+                        <p x-show="! list.some((c) => matches(c))" x-cloak class="px-2 py-1.5 text-sm text-gray-500">No company matches.</p>
+                    </div>
+
+                    <p x-show="products && leftOutProducts() > 0" x-cloak
+                       class="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                        <span x-text="count(leftOutProducts())"></span> new products belong to unticked companies and will not be imported.
+                    </p>
+                    <p x-show="products && ! companies && unfiled() > 0" x-cloak
+                       class="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                        “Companies” is unticked, so no company names are imported.
+                        <span x-text="count(unfiled())"></span> new products will be placed under one company,
+                        “{{ \App\Domain\Migration\OldPosPlan::NO_SUPPLIER }}”. Products of a company that already exists stay with that company.
+                    </p>
+                    <p x-show="owed && ! companies" x-cloak
+                       class="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                        Without its name, a new company has no account for its pending balance. Only balances of companies that already exist are placed on their accounts.
+                    </p>
                 </div>
 
                 <div class="space-y-2 border-t border-gray-200 px-4 py-3 text-sm sm:px-6">
@@ -92,7 +151,7 @@
                         the pack price, the units per pack, and stock as whole packs plus loose units.
                     </p>
                     <p class="text-gray-600">
-                        Stock is imported as a quantity only. Its value (Rs. {{ $rs($t['stock_value']) }} at cost) must be entered in the opening balance.
+                        Stock is imported as a quantity only. Its value (Rs. <span x-text="rupees(total('value'))">{{ $rs($t['stock_value']) }}</span> at cost) must be entered in the opening balance.
                     </p>
                 </div>
 
@@ -138,7 +197,8 @@
                     </thead>
                     <tbody class="divide-y divide-gray-100">
                         @foreach ($plan['products'] as $p)
-                            <tr x-show="only === 'all' || only === '{{ $p['status'] }}' || (only === 'notes' && {{ $p['notes'] ? 'true' : 'false' }})">
+                            <tr x-show="only === 'all' || only === '{{ $p['status'] }}' || (only === 'notes' && {{ $p['notes'] ? 'true' : 'false' }})"
+                                :class="ticked[{{ $at[mb_strtolower($p['company'])] }}] || 'opacity-40'">
                                 <td class="px-3 py-2 sm:px-6">
                                     <span class="font-medium text-gray-900">{{ $p['name'] ?: '—' }}</span>
                                     @if ($p['form']) <span class="text-xs text-gray-500">{{ $p['form'] }}</span> @endif
@@ -185,7 +245,8 @@
                         </thead>
                         <tbody class="divide-y divide-gray-100">
                             @foreach ($plan[$list] as $row)
-                                <tr x-show="only === 'all' || only === '{{ $row['status'] }}' || (only === 'notes' && {{ $row['balance_note'] ? 'true' : 'false' }})">
+                                <tr x-show="only === 'all' || only === '{{ $row['status'] }}' || (only === 'notes' && {{ $row['balance_note'] ? 'true' : 'false' }})"
+                                    @if ($list === 'companies') :class="ticked[{{ $at[mb_strtolower($row['name'])] }}] || 'opacity-40'" @endif>
                                     <td class="px-3 py-2 font-medium text-gray-900 sm:px-6">{{ $row['name'] }}</td>
                                     <td class="whitespace-nowrap px-3 py-2 text-gray-600">{{ $row['phone'] ?? '—' }}</td>
                                     <td class="px-3 py-2 text-gray-600">{{ $row['area'] ?? '—' }}</td>
@@ -208,4 +269,48 @@
             @endforeach
         </x-panel>
     </div>
+
+    @push('scripts')
+        <script>
+            function oldPosImport(list, leftOut) {
+                const out = new Set(leftOut);
+
+                return {
+                    tab: 'products',
+                    only: 'all',
+                    companies: true,
+                    products: true,
+                    owed: false,
+                    sending: false,
+                    find: '',
+                    list,
+                    ticked: list.map((c) => ! out.has(c.name)),
+
+                    picked() { return this.list.filter((c, i) => this.ticked[i]); },
+                    leftOut() { return this.list.filter((c, i) => ! this.ticked[i]).map((c) => c.name); },
+                    leftOutProducts() { return this.list.reduce((t, c, i) => t + (this.ticked[i] ? 0 : c.products), 0); },
+                    /* New products whose company is not here and is not being added. */
+                    unfiled() { return this.picked().reduce((t, c) => t + (c.isNew ? c.products : 0), 0); },
+                    matches(c) { return c.name.toLowerCase().includes(this.find.trim().toLowerCase()); },
+                    tickAll(on) { this.list.forEach((c, i) => { if (this.matches(c)) this.ticked[i] = on; }); },
+
+                    total(key) { return this.picked().reduce((t, c) => t + c[key], 0); },
+                    count(n) { return n.toLocaleString('en-US'); },
+                    /* Money arrives in paisa: whole numbers, so adding is exact. */
+                    rupees(paisa) {
+                        return Math.floor(paisa / 100).toLocaleString('en-US') + '.' + String(paisa % 100).padStart(2, '0');
+                    },
+                    figure(key) {
+                        if (key === 'companies' && ! this.companies) return 'None';
+                        if (key === 'companies') return this.count(this.picked().filter((c) => c.isNew).length) + ' new';
+                        if (key === 'products') return this.count(this.total('products')) + ' new';
+                        if (key === 'company_balances') return 'Rs. ' + this.rupees(this.total('owed'));
+
+                        const loose = this.total('loose');
+                        return this.count(this.total('packs')) + ' packs' + (loose ? ' + ' + this.count(loose) + ' loose' : '');
+                    },
+                };
+            }
+        </script>
+    @endpush
 </x-app-layout>

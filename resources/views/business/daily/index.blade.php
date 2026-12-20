@@ -33,9 +33,9 @@
         ['Purchases', 'right'],
         ['Expenses', 'right'],
         $seesProfit ? ['Net profit', 'right'] : null,
-        $seesClosing ? ['Cash with owner', 'right'] : null,
+        $seesClosing && $seesProfit ? ['Cash with owner', 'right'] : null,
         $seesClosing ? ['Client pending', 'right'] : null,
-        $seesClosing ? ['Supplier pending', 'right'] : null,
+        $seesClosing && $seesProfit ? ['Supplier pending', 'right'] : null,
         $seesClosing ? ['Closed by', 'left'] : null,
     ]));
 @endphp
@@ -169,6 +169,7 @@
 
                                 @if ($seesClosing)
                                     {{-- Cash: on a closed day, whether the count matched; on an open one, how it moved. --}}
+                                    @if ($seesProfit)
                                     <td class="{{ $num }}">
                                         @isset($f['closing_cash'])
                                             <div class="font-medium {{ $f['closing_cash']->isNegative() ? 'text-red-700' : 'text-gray-900' }}">{{ $money($f['closing_cash']) }}</div>
@@ -189,7 +190,8 @@
                                             </div>
                                         @endisset
                                     </td>
-                                    @foreach ([['closing_receivable', 'receivable_delta'], ['closing_payable', 'payable_delta']] as [$balance, $delta])
+                                    @endif
+                                    @foreach ([['closing_receivable', 'receivable_delta'], ...($seesProfit ? [['closing_payable', 'payable_delta']] : [])] as [$balance, $delta])
                                         <td class="{{ $num }}">
                                             @isset($f[$balance])
                                                 @php([$t, $c] = $move($f[$delta], false))

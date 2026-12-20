@@ -7,6 +7,7 @@ use App\Domain\Market\Outstanding;
 use App\Domain\Pos\Actions\EditPosBill;
 use App\Domain\Pos\Actions\RecordPosReturn;
 use App\Domain\Pos\Actions\SetBillPrintDetails;
+use App\Domain\Stock\BillBatches;
 use App\Enums\ReceiptFormat;
 use App\Exceptions\LedgerException;
 use App\Http\Controllers\Controller;
@@ -136,6 +137,9 @@ class PosBillController extends Controller
             'items.*.product_id' => ['required', 'integer'],
             'items.*.quantity' => ['nullable', 'integer', 'min:0', 'max:100000'],
             'items.*.loose' => ['nullable', 'integer', 'min:0', 'max:100000'],
+            'items.*.batch' => ['nullable', 'string', 'max:120'],
+            // Which price, where its batches sell at more than one.
+            'items.*.price_key' => ['nullable', 'string', 'max:60'],
             'items.*.unit_price' => ['required', 'string', 'regex:/^\d+(\.\d{1,2})?$/'],
             'discount' => $money,
             'received' => $money,
@@ -185,7 +189,7 @@ class PosBillController extends Controller
             ->with('status', "Bill {$bill->reference()} corrected. The change is recorded in the history below.");
     }
 
-    public function returnForm(Business $business, PosBill $posBill, Outstanding $outstanding): View
+    public function returnForm(Business $business, PosBill $posBill, Outstanding $outstanding, BillBatches $batches): View
     {
         $this->authorize('returnAtPos', $business);
 
@@ -194,10 +198,14 @@ class PosBillController extends Controller
         $back = $posBill->returns->flatMap->lines->groupBy('pos_bill_line_id')
             ->map(fn ($lines) => $lines->sum(fn ($l) => $l->pieces()));
 
+        [$sold, $returned] = [$batches->soldOn($posBill), $batches->returnedOn($posBill)];
+
         return view('business.pos.return', [
             'business' => $business,
             'bill' => $posBill,
             'back' => $back,
+            // What can still come back into each batch, for lines sold from several.
+            'batches' => $posBill->lines->mapWithKeys(fn ($l) => [$l->id => $batches->stillOut($posBill, $l, $sold, $returned)]),
             'owing' => $outstanding->onBill($posBill),
             'dayClosed' => $business->isDayClosed($business->today()),
         ]);
@@ -212,6 +220,8 @@ class PosBillController extends Controller
             'items.*.line_id' => ['required', 'integer'],
             'items.*.quantity' => ['nullable', 'integer', 'min:0', 'max:100000'],
             'items.*.loose' => ['nullable', 'integer', 'min:0', 'max:100000'],
+            // Which batch came back, where the line went out of several.
+            'items.*.batch' => ['nullable', 'string', 'max:120'],
             'reason' => ['nullable', 'string', 'max:255'],
         ]);
 

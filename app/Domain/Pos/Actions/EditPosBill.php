@@ -5,14 +5,14 @@ namespace App\Domain\Pos\Actions;
 use App\Domain\Daily\DayWriter;
 use App\Domain\Market\Outstanding;
 use App\Domain\Pos\BillLines;
+use App\Domain\Stock\Actions\RecordStockMovements;
+use App\Domain\Stock\BillBatches;
 use App\Domain\Stock\StockLedger;
-use App\Enums\StockMovementType;
 use App\Exceptions\LedgerException;
 use App\Models\BusinessPaymentMethod;
 use App\Models\Pharmacy;
 use App\Models\PosBill;
 use App\Models\PosBillRevision;
-use App\Models\StockMovement;
 use App\Models\User;
 use App\Support\Money;
 use Illuminate\Support\Facades\DB;
@@ -37,10 +37,12 @@ class EditPosBill
         private readonly StockLedger $stock,
         private readonly BillLines $lines,
         private readonly Outstanding $outstanding,
+        private readonly RecordStockMovements $movements,
+        private readonly BillBatches $batches,
     ) {}
 
     /**
-     * @param  array<int, array{product_id: int, quantity?: int, loose?: int, unit_price?: string}>  $items
+     * @param  array<int, array{product_id: int, quantity?: int, loose?: int, unit_price?: string, batch?: ?string, price_key?: ?string}>  $items
      */
     public function handle(
         PosBill $bill,
@@ -84,14 +86,16 @@ class EditPosBill
             $touched = $bill->lines->pluck('company_product_id')->all();
 
             // A line that stays on the bill keeps the cost it was sold at.
-            $knownCosts = $bill->lines->whereNotNull('company_product_id')
-                ->mapWithKeys(fn ($l) => [$l->company_product_id => $l->unit_cost->toDecimal()])->all();
+            // One sold at two prices has a cost for each.
+            $keys = $this->lines->priceKeys($business, $bill);
+            $knownCosts = [];
 
-            // And the batch it was put down as, if someone corrected it.
-            $knownBatches = $bill->lines->whereNotNull('company_product_id')
-                ->mapWithKeys(fn ($l) => [$l->company_product_id => $l->batch_no])->all();
+            foreach ($bill->lines->whereNotNull('company_product_id') as $l) {
+                $knownCosts[$l->company_product_id] ??= $l->unit_cost->toDecimal();
+                $knownCosts[$l->company_product_id.'|'.$keys[$l->id]] = $l->unit_cost->toDecimal();
+            }
 
-            ['lines' => $lines, 'total' => $total, 'cost' => $cost] = $this->lines->build($business, $items, $knownCosts, $knownBatches);
+            ['lines' => $lines, 'total' => $total, 'cost' => $cost] = $this->lines->build($business, $items, $knownCosts, $bill);
 
             $total = $total->minus($discount);
 
@@ -130,11 +134,12 @@ class EditPosBill
 
             $customer = $customer !== null && trim($customer) !== '' ? trim($customer) : null;
 
+            // Read before the lines go: the batches the bill went out of.
+            $taken = $this->batches->takenBy($bill);
+
             $bill->lines()->delete();
 
-            foreach ($lines as $line) {
-                $bill->lines()->create($line);
-            }
+            $written = array_map(fn (array $line) => $bill->lines()->create(BillLines::saved($line)), $lines);
 
             $bill->forceFill([
                 'customer_name' => $customer,
@@ -147,27 +152,9 @@ class EditPosBill
 
             $bill->load('lines');
 
-            // The goods that left for this bill, rewritten to match it.
-            StockMovement::forBusiness($business)
-                ->where('source_type', $bill->getMorphClass())
-                ->where('source_id', $bill->id)
-                ->delete();
-
-            foreach ($bill->lines as $line) {
-                StockMovement::create([
-                    'business_id' => $business->id,
-                    'company_product_id' => $line->company_product_id,
-                    'business_date' => $bill->business_date->toDateString(),
-                    'type' => StockMovementType::Sale,
-                    'packs' => -$line->quantity,
-                    'loose' => -$line->loose_quantity,
-                    'unit_cost' => $line->unit_cost->toDecimal(),
-                    'source_type' => $bill->getMorphClass(),
-                    'source_id' => $bill->id,
-                    'note' => 'Sold on bill '.$bill->reference(),
-                    'created_by' => $by->id,
-                ]);
-            }
+            // The goods that left for this bill, rewritten to match it: back
+            // into the batches they came from, and out again.
+            $this->movements->forBill($bill, $by, BillLines::picks($lines, $written), $taken);
 
             $this->stock->assertNotNegative(
                 $business,
@@ -280,8 +267,12 @@ class EditPosBill
             .($l['loose'] > 0 ? ($l['quantity'] > 0 ? ' + ' : '').$l['loose'].' loose' : '')
             .' @ Rs. '.$l['unit_price']);
 
-        $old = collect($before['lines'])->keyBy('product_id');
-        $new = collect($after['lines'])->keyBy('product_id');
+        // One product can be on the bill at two prices; then the price says which.
+        $twice = collect([$before['lines'], $after['lines']])
+            ->flatMap(fn ($lines) => collect($lines)->countBy('product_id')->filter(fn ($n) => $n > 1)->keys())->flip();
+        $by = fn (array $l) => $l['product_id'].($twice->has($l['product_id']) ? '@'.$l['unit_price'] : '');
+        $old = collect($before['lines'])->keyBy($by);
+        $new = collect($after['lines'])->keyBy($by);
 
         foreach ($new as $id => $line) {
             if (! $old->has($id)) {

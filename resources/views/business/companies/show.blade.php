@@ -20,7 +20,7 @@
             </div>
             <div class="flex flex-wrap items-center gap-2">
                 {{-- Paying what is owed: offered only while something is. --}}
-                @can('create', [\App\Models\DailyEntry::class, $business])
+                @can('payCompanies', $business)
                     @if ($balance->isPositive())
                         <button type="button" x-data x-on:click="$dispatch('open-modal', 'pay-company')" @disabled($dayClosed)
                                 title="{{ $dayClosed ? 'Today is closed. Reopen the day to record a payment.' : 'Record a payment to this company' }}"
@@ -29,11 +29,21 @@
                         </button>
                     @endif
                 @endcan
+                {{-- Already owed when the business started here. --}}
+                @can('recordOwnerEquity', $business)
+                    @if ($company->account)
+                        <button type="button" x-data x-on:click="$dispatch('open-modal', 'opening-due')"
+                                title="What you already owed this company when you started here"
+                                class="rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-gray-300 hover:bg-gray-50">
+                            Add pending amount
+                        </button>
+                    @endif
+                @endcan
                 {{-- A delivery from this company, checked in today: the
-                     company is chosen already. Its own tab, like the nav's. --}}
+                     company is chosen already. --}}
                 @can('manageOrders', $business)
-                    <a href="{{ route('businesses.stock.receive', ['business' => $business, 'company' => $company->id]) }}" target="_blank"
-                       title="Opens Add stock in a new tab with {{ $company->name }} chosen"
+                    <a href="{{ route('businesses.stock.receive', ['business' => $business, 'company' => $company->id]) }}"
+                       title="Opens Add stock with {{ $company->name }} chosen"
                        class="rounded-md border border-emerald-600 bg-white px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50">
                         + Stock delivery
                     </a>
@@ -97,6 +107,7 @@
                 <p class="mt-1 font-mono text-2xl font-semibold tabular-nums text-gray-900">{{ $purchases['billed']->format() }}</p>
                 <p class="mt-0.5 text-xs text-gray-500">
                     {{ number_format($purchases['invoices']) }} {{ Str::plural('invoice', $purchases['invoices']) }}{{ $purchases['last'] ? ' · last ' . $purchases['last'] : '' }}
+                    @if ($purchases['opening']->isPositive()) <span class="block">Opening stock <span class="font-mono tabular-nums">{{ $purchases['opening']->format() }}</span> is not counted here</span> @endif
                 </p>
             </div>
 
@@ -282,9 +293,13 @@
         </div>
     </div>
 
+    @can('recordOwnerEquity', $business)
+        @if ($company->account) @include('business.companies.partials.opening-due') @endif
+    @endcan
+
     {{-- Paying the company. The amount starts at the whole pending balance;
          less can be typed. It goes on today's entry as cash paid out. --}}
-    @can('create', [\App\Models\DailyEntry::class, $business])
+    @can('payCompanies', $business)
         @if ($balance->isPositive())
             <x-modal name="pay-company" maxWidth="md" :show="$errors->has('amount')" focusable>
                 <form method="POST" action="{{ route('businesses.companies.pay', [$business, $company]) }}" class="p-6"

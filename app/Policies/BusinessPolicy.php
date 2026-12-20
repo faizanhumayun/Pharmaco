@@ -70,6 +70,29 @@ class BusinessPolicy
         return $this->allows($user, $business, Permission::AuditView);
     }
 
+    /**
+     * What goods cost. Anyone checking in a delivery sees the rate on it; what
+     * every product costs and earns is another matter.
+     */
+    public function viewCosts(User $user, Business $business): bool
+    {
+        return $this->allows($user, $business, Permission::CostView);
+    }
+
+    /** Money out to a company against what it is owed. */
+    public function payCompanies(User $user, Business $business): bool
+    {
+        return $business->acceptsTransactions()
+            && $this->allows($user, $business, Permission::CompanyPay);
+    }
+
+    /** Money between the owner and the business. The owner's alone to record. */
+    public function recordOwnerEquity(User $user, Business $business): bool
+    {
+        return $business->acceptsTransactions()
+            && $this->allows($user, $business, Permission::OwnerEquityRecord);
+    }
+
     /** Counting stock posts a real loss or gain. */
     public function verifyStock(User $user, Business $business): bool
     {
@@ -124,6 +147,16 @@ class BusinessPolicy
     {
         return $business->acceptsTransactions()
             && $this->allows($user, $business, Permission::PosReturn);
+    }
+
+    /**
+     * Taking the pending amount on one of today's bills. Collecting anything
+     * else from a customer is entering the day (DailyEntryPolicy::create).
+     */
+    public function collectAtPos(User $user, Business $business): bool
+    {
+        return $business->acceptsTransactions()
+            && $this->allows($user, $business, Permission::PosCollect);
     }
 
     /**

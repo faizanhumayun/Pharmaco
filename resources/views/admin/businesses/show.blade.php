@@ -95,7 +95,7 @@
                             <select id="role" name="role"
                                     class="mt-1 block rounded-md border-gray-300 text-sm shadow-sm focus:border-emerald-600 focus:ring-emerald-600">
                                 @foreach (\App\Enums\BusinessRole::cases() as $role)
-                                    <option value="{{ $role->value }}">{{ $role->label() }}</option>
+                                    <option value="{{ $role->value }}" @disabled(! $role->isAvailable())>{{ $role->label() }}{{ $role->isAvailable() ? '' : ' (coming soon)' }}</option>
                                 @endforeach
                             </select>
                         </div>

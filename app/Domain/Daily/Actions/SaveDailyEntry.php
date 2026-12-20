@@ -165,9 +165,10 @@ class SaveDailyEntry
         foreach ($rows as $row) {
             $amount = Money::of($row['amount'] ?? null);
             $paid = Money::of($row['paid'] ?? null);
+            $ownerPaid = Money::of($row['owner_paid'] ?? null);
 
             // A row with no goods but a payment is how an earlier bill is settled.
-            if ($amount->isZero() && $paid->isZero()) {
+            if ($amount->isZero() && $paid->isZero() && $ownerPaid->isZero()) {
                 continue;
             }
 
@@ -191,6 +192,8 @@ class SaveDailyEntry
                 'invoice_no' => $row['invoice_no'] ?? null,
                 'amount' => $amount->toDecimal(),
                 'paid' => $paid->toDecimal(),
+                'owner_paid' => $ownerPaid->toDecimal(),
+                'is_opening' => (bool) ($row['is_opening'] ?? false),
             ]);
         }
 

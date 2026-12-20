@@ -87,9 +87,10 @@ class CompanyAuditReport
                     'loose' => $b['loose'],
                     // What this batch came in at.
                     'unit_cost' => $b['unit_cost']?->toDecimal(),
+                    'mrp' => $b['mrp']?->toDecimal(),
                 ])->when($undated > 0, fn ($c) => $c->push([
                     'batch_no' => null, 'expires_on' => null, 'month' => null, 'state' => null,
-                    'packs' => intdiv($undated, $per), 'loose' => $undated % $per, 'unit_cost' => null,
+                    'packs' => intdiv($undated, $per), 'loose' => $undated % $per, 'unit_cost' => null, 'mrp' => null,
                 ]))->values()->all(),
                 'expected_pieces' => $expected,
                 'counted_pieces' => $counted,

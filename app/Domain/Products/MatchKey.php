@@ -30,6 +30,22 @@ final class MatchKey
         return self::fit(implode('|', $parts));
     }
 
+    /**
+     * A key for a product whose ordinary one is already another product's.
+     *
+     * The ordinary key drops everything but letters and figures, so a price
+     * list that writes a name slightly differently still finds it. That also
+     * makes "Hydro 1%" and "Hydro 1" the same, and a cream the same as an
+     * ointment. When somebody adds the second on purpose, what was typed,
+     * signs and type included, is what tells them apart.
+     */
+    public static function distinct(string $key, string ...$typed): string
+    {
+        $typed = array_map(fn (string $part) => mb_strtolower(trim($part)), $typed);
+
+        return substr($key, 0, 150).'#'.substr(sha1(implode('|', $typed)), 0, 16);
+    }
+
     private static function flatten(string $value): string
     {
         return preg_replace('/[^a-z0-9]/', '', strtolower($value)) ?? '';

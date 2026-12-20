@@ -48,7 +48,7 @@
                                             <select name="role" aria-label="Role for {{ $member->name }}"
                                                     class="rounded-md border-gray-300 text-sm shadow-sm focus:border-emerald-600 focus:ring-emerald-600">
                                                 @foreach ($roles as $role)
-                                                    <option value="{{ $role->value }}" @selected($member->pivot->role === $role)>{{ $role->label() }}</option>
+                                                    <option value="{{ $role->value }}" @selected($member->pivot->role === $role) @disabled(! $role->isAvailable() && $member->pivot->role !== $role)>{{ $role->label() }}{{ $role->isAvailable() ? '' : ' (coming soon)' }}</option>
                                                 @endforeach
                                             </select>
 
@@ -61,8 +61,41 @@
                                             <button class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
                                                 Save
                                             </button>
+                                            @if ($member->pivot->role !== \App\Enums\BusinessRole::Owner)
+                                            <button type="button" x-data x-on:click="$dispatch('open-modal', 'password-{{ $member->id }}')"
+                                                    class="rounded-md px-2 py-2 text-sm font-medium text-emerald-700 hover:text-emerald-900">
+                                                Reset password
+                                            </button>
+                                            @endif
                                         </form>
                                         <x-input-error :messages="$errors->get('member.' . $member->id)" class="mt-2" />
+
+                                        @php($bag = $errors->getBag('password' . $member->id))
+                                        <x-modal name="password-{{ $member->id }}" :show="$bag->isNotEmpty()" maxWidth="md" focusable>
+                                            <form method="POST" action="{{ route('businesses.team.password', [$business, $member]) }}" class="p-6">
+                                                @csrf
+                                                @method('PUT')
+                                                <h2 class="text-lg font-semibold text-gray-900">New password for {{ $member->name }}</h2>
+                                                <p class="mt-2 text-sm text-gray-600">
+                                                    {{ $member->name }} will be signed out everywhere and must use this password from now on.
+                                                    Give it to them yourself; it is not sent or shown again.
+                                                </p>
+                                                <div class="mt-4">
+                                                    <x-input-label for="password-{{ $member->id }}" value="New password" />
+                                                    <x-text-input id="password-{{ $member->id }}" name="password" type="password" class="mt-1 block w-full" required autocomplete="new-password" />
+                                                    <x-input-error :messages="$bag->get('password')" class="mt-2" />
+                                                </div>
+                                                <div class="mt-4">
+                                                    <x-input-label for="password-again-{{ $member->id }}" value="Type it again" />
+                                                    <x-text-input id="password-again-{{ $member->id }}" name="password_confirmation" type="password" class="mt-1 block w-full" required autocomplete="new-password" />
+                                                </div>
+                                                <div class="mt-6 flex justify-end gap-2">
+                                                    <button type="button" x-on:click="$dispatch('close')"
+                                                            class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
+                                                    <button class="rounded-md bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800">Set password</button>
+                                                </div>
+                                            </form>
+                                        </x-modal>
                                     @endif
                                 </td>
 
@@ -104,8 +137,8 @@
                         <select id="role" name="role" required
                                 class="mt-1 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-emerald-600 focus:ring-emerald-600">
                             @foreach ($roles as $role)
-                                <option value="{{ $role->value }}" @selected(old('role', \App\Enums\BusinessRole::Operator->value) === $role->value)>
-                                    {{ $role->label() }}
+                                <option value="{{ $role->value }}" @selected(old('role', \App\Enums\BusinessRole::Operator->value) === $role->value) @disabled(! $role->isAvailable())>
+                                    {{ $role->label() }}{{ $role->isAvailable() ? '' : ' (coming soon)' }}
                                 </option>
                             @endforeach
                         </select>
@@ -136,16 +169,54 @@
             </x-panel>
         </div>
 
-        {{-- What each role means, in the words the owner would use. --}}
-        <x-panel title="What each role can do">
-            <dl class="grid divide-y divide-gray-100 sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4">
-                @foreach ($roles as $role)
-                    <div class="px-4 py-4 sm:px-6">
-                        <dt class="text-sm font-semibold text-gray-900">{{ $role->label() }}</dt>
-                        <dd class="mt-1 text-sm text-gray-600">{{ $role->description() }}</dd>
-                    </div>
-                @endforeach
-            </dl>
+        {{-- What each role can do, read from the permissions themselves (RoleGuide). --}}
+        @php($ready = array_values(array_filter($roles, fn ($role) => $role->isAvailable())))
+        <x-panel title="What each role can do" description="✓ can do it · – cannot.">
+            <div class="overflow-x-auto">
+                <table class="min-w-full text-sm">
+                    <thead class="border-b border-gray-200 bg-gray-50">
+                        <tr>
+                            <th scope="col" class="min-w-[16rem] px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 sm:px-6">Work</th>
+                            @foreach ($ready as $role)
+                                <th scope="col" class="whitespace-nowrap px-4 py-2 text-center text-xs font-semibold uppercase tracking-wide text-gray-500">{{ $role->label() }}</th>
+                            @endforeach
+                        </tr>
+                    </thead>
+                    @foreach ($abilities as $heading => $lines)
+                        <tbody class="divide-y divide-gray-100 border-b border-gray-200 last:border-b-0">
+                            <tr class="bg-gray-50">
+                                <th scope="colgroup" colspan="{{ count($ready) + 1 }}" class="px-4 py-2 text-left text-sm font-semibold text-gray-900 sm:px-6">{{ $heading }}</th>
+                            </tr>
+                            @foreach ($lines as $line => $allowed)
+                                <tr class="hover:bg-gray-50">
+                                    <th scope="row" class="px-4 py-2 text-left font-normal text-gray-700 sm:px-6">{{ $line }}</th>
+                                    @foreach ($ready as $role)
+                                        @php($can = $allowed[$role->value])
+                                        <td class="whitespace-nowrap px-4 py-2 text-center">
+                                            @if ($can)
+                                                <span class="font-semibold text-emerald-700" aria-hidden="true">✓</span><span class="sr-only">Yes</span>
+                                                @if (is_string($can)) <span class="block text-xs text-gray-500">{{ $can }}</span> @endif
+                                            @else
+                                                <span class="text-gray-400" aria-hidden="true">–</span><span class="sr-only">No</span>
+                                            @endif
+                                        </td>
+                                    @endforeach
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    @endforeach
+                </table>
+            </div>
+
+            {{-- Roles whose work is not built yet. --}}
+            @foreach ($roles as $role)
+                @continue ($role->isAvailable())
+                <div class="flex flex-wrap items-center gap-2 border-t border-gray-200 px-4 py-3 text-sm sm:px-6">
+                    <span class="font-semibold text-gray-900">{{ $role->label() }}</span>
+                    <x-badge classes="bg-amber-50 text-amber-800 ring-amber-600/20">Coming soon</x-badge>
+                    <span class="text-gray-600">{{ $role->description() }}</span>
+                </div>
+            @endforeach
         </x-panel>
     </div>
 </x-workspace-layout>

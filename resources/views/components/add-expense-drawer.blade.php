@@ -32,7 +32,7 @@
         @csrf
         {{-- Cash the owner takes home sits here beside the expenses, but it is
              not one: it lowers the cash, never the profit. Owners only. --}}
-        @can('viewLedger', $business)
+        @can('recordOwnerEquity', $business)
             <fieldset>
                 <legend class="text-sm font-medium text-gray-700">What is it?</legend>
                 <div class="mt-2 grid grid-cols-2 gap-2 sm:max-w-md">

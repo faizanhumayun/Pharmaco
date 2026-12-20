@@ -66,20 +66,12 @@ class ImportOldPos
                 'owed_by_customers' => '0.00', 'owed_to_companies' => '0.00',
             ];
 
-            // Products need their company, so the companies a product names
-            // come in with the products even if the supplier list was not asked for.
-            $needed = $take['products']
-                ? array_flip(array_map(fn ($p) => mb_strtolower($p['company']), array_filter(
-                    $plan['products'], fn ($p) => $p['status'] === OldPosPlan::NEW
-                )))
-                : [];
-
-            foreach ($plan['companies'] as $row) {
-                $wanted = $take['companies'] || isset($needed[mb_strtolower($row['name'])]);
-
-                if ($row['status'] === OldPosPlan::NEW && $wanted) {
-                    $this->createCompany->handle($business, ['name' => $row['name'], 'phone' => $row['phone']], $by);
-                    $done['companies']++;
+            if ($take['companies']) {
+                foreach ($plan['companies'] as $row) {
+                    if ($row['status'] === OldPosPlan::NEW) {
+                        $this->createCompany->handle($business, ['name' => $row['name'], 'phone' => $row['phone']], $by);
+                        $done['companies']++;
+                    }
                 }
             }
 
@@ -96,15 +88,27 @@ class ImportOldPos
 
             if ($take['products']) {
                 $companies = Company::forBusiness($business)->get()->keyBy(fn ($c) => mb_strtolower($c->name));
+                $nobody = mb_strtolower(OldPosPlan::NO_SUPPLIER);
 
                 foreach ($plan['products'] as $row) {
                     if ($row['status'] !== OldPosPlan::NEW) {
                         continue;
                     }
 
+                    // A product has to belong to somebody. Where the companies
+                    // were not asked for and its own is not already here, it
+                    // is filed under the one company kept for that.
+                    $company = $companies[mb_strtolower($row['company'])] ?? $companies[$nobody] ?? null;
+
+                    if ($company === null) {
+                        $company = $this->createCompany->handle($business, ['name' => OldPosPlan::NO_SUPPLIER], $by);
+                        $companies[$nobody] = $company;
+                        $done['companies']++;
+                    }
+
                     $product = CompanyProduct::create([
                         'business_id' => $business->id,
-                        'company_id' => $companies[mb_strtolower($row['company'])]->id,
+                        'company_id' => $company->id,
                         'code' => $row['code'],
                         'brand_name' => $row['name'],
                         'dosage_form' => $row['form'],

@@ -78,7 +78,9 @@
              outstanding: {{ Illuminate\Support\Js::from($companyOutstanding->toDecimal()) }},
              invoice: {{ Illuminate\Support\Js::from([
                  'invoice_no' => old('invoice_no', $order->purchaseLine?->invoice_no ?? ''),
-                 'paid' => old('paid', $order->purchaseLine?->paid?->format() ?? ''),
+                 'paid' => old('paid', $order->purchaseLine?->is_opening ? '' : ($order->purchaseLine?->settled()->format() ?? '')),
+                 'opening' => (bool) old('opening_stock', $isOpening && $openingAllowed),
+                 'byOwner' => old('paid_by', $ownerPaid ? 'owner' : 'shop') === 'owner',
              ]) }},
              lines: {{ Illuminate\Support\Js::from($order->lines->map(fn ($l) => [
                  'id' => $l->id,
@@ -116,8 +118,9 @@
                  // What the catalogue says it costs, so a rate that has moved
                  // since the last list can be seen rather than worked out.
                  'list_rate' => $r->product?->purchase_rate?->toDecimal(),
-                 'mrp' => $r->product?->mrp?->toDecimal(),
-                 'trade' => $r->product?->trade_price?->toDecimal(),
+                 // The batch's own, where it has one.
+                 'mrp' => (($own = $ownPrices->get($r->company_product_id.'|'.\App\Domain\Stock\ExpiryWatch::batchKey($r->batch_no, $r->expires_on?->toDateString())))?->mrp ?? $r->product?->mrp)?->toDecimal(),
+                 'trade' => ($own?->trade_price ?? $r->product?->trade_price)?->toDecimal(),
              ])->values()) }},
          })">
         <x-flash />
@@ -583,15 +586,26 @@
                             <span class="font-mono font-semibold tabular-nums text-gray-900" x-text="fmt(receivedValue)"></span>
                         </div>
 
+                        <input type="hidden" name="opening_stock" form="receive-form" :value="invoice.opening ? 1 : 0">
+                        <input type="hidden" name="paid_by" form="receive-form" :value="invoice.byOwner ? 'owner' : 'shop'">
+                        @if ($openingAllowed)
+                            <label class="flex cursor-pointer items-start gap-2 text-gray-900">
+                                <input type="checkbox" x-model="invoice.opening" class="mt-0.5 rounded border-gray-300 text-emerald-700 focus:ring-emerald-600">
+                                <span>Opening stock
+                                    <span class="block text-xs text-gray-500">Stock you already had. It is your investment: no cash is paid and nothing is owed.</span></span>
+                            </label>
+                        @endif
+                        <x-input-error :messages="[...$errors->get('opening_stock'), ...$errors->get('paid_by')]" />
+
                         <div class="grid gap-3 sm:grid-cols-2">
                             <div>
-                                <x-input-label for="invoice_no" value="Invoice no." />
+                                <x-input-label for="invoice_no value="Invoice no." />
                                 <x-text-input id="invoice_no" name="invoice_no" form="receive-form" type="text"
                                               class="mt-1 block w-full" placeholder="INV-4471"
                                               x-model="invoice.invoice_no" />
                             </div>
 
-                            <div>
+                            <div x-show="! invoice.opening">
                                 <x-input-label for="paid" value="Paid now" />
                                 {{-- Grouped when you leave it, unpicked back to a
                                      plain number while you are typing. --}}
@@ -600,6 +614,12 @@
                                               x-model="invoice.paid"
                                               x-on:focus="invoice.paid = num(invoice.paid) ? String(num(invoice.paid)) : ''"
                                               x-on:blur="invoice.paid = num(invoice.paid) ? fmt(num(invoice.paid)) : ''" />
+                                @if ($ownerCanPay || $ownerPaid)
+                                    <label class="mt-1.5 flex cursor-pointer items-center gap-2 text-xs text-gray-700">
+                                        <input type="checkbox" x-model="invoice.byOwner" class="rounded border-gray-300 text-emerald-700 focus:ring-emerald-600">
+                                        Paid by the owner, not from the shop's cash
+                                    </label>
+                                @endif
                             </div>
                         </div>
 
@@ -943,12 +963,12 @@
                     /** What is left on the supplier's bill. Named apart from
                         `pending`, which is the list of lines not yet checked off. */
                     get pendingAmount() {
-                        return Math.max(0, this.receivedValue - this.num(this.invoice.paid));
+                        return this.invoice.opening ? 0 : Math.max(0, this.receivedValue - this.num(this.invoice.paid));
                     },
 
                     /** Handed over beyond what this bill comes to. */
                     get overpaid() {
-                        return Math.max(0, this.num(this.invoice.paid) - this.receivedValue);
+                        return this.invoice.opening ? 0 : Math.max(0, this.num(this.invoice.paid) - this.receivedValue);
                     },
 
                     /** Of that, what earlier bills can absorb. */

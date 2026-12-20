@@ -2,6 +2,10 @@
 
 namespace App\Domain\Orders\Actions;
 
+use App\Models\StockMovement;
+use App\Enums\StockMovementType;
+use App\Domain\Stock\ExpiryWatch;
+use App\Domain\Stock\BatchPrices;
 use App\Domain\Stock\Actions\RecordStockMovements;
 use App\Enums\OrderStatus;
 use App\Models\CompanyProduct;
@@ -121,7 +125,8 @@ class ReceiveOrder
             // The packs themselves. Written after the status, so the movements
             // are dated by when the delivery was received rather than by when
             // the order was raised.
-            $written = $this->movements->forDelivery($order->fresh(), $by);
+            $written = $this->movements->forDelivery($order->fresh(), $by, entered: true);
+            $this->refuseUnclearBatches($order);
 
             // And what the company actually charged for them.
             $this->repriceFrom($order->fresh()->load('receiptLines.product'), $by);
@@ -151,6 +156,8 @@ class ReceiveOrder
                     'stock_movements' => $written,
                     'invoice_no' => $order->purchaseLine?->invoice_no,
                     'paid' => $order->purchaseLine?->paid->toDecimal(),
+                    'owner_paid' => $order->purchaseLine?->owner_paid->toDecimal(),
+                    'opening_stock' => $order->purchaseLine?->is_opening ?? false,
                 ])
                 ->event($wasReceived ? 'delivery.corrected' : 'delivery.received')
                 ->log($wasReceived ? 'Delivery corrected' : 'Delivery recorded');
@@ -183,12 +190,18 @@ class ReceiveOrder
      */
     private function repriceFrom(Order $order, User $by): void
     {
-        foreach ($order->receiptLines as $line) {
-            $product = $line->product;
+        // Batches that came in at a rate of their own do not set the product's.
+        $own = StockMovement::forBusiness($order->business_id)
+            ->where('source_type', Order::class)->where('source_id', $order->id)->where('own_cost', true)
+            ->get()->map(fn ($m) => $m->company_product_id.'|'.ExpiryWatch::batchKey($m->batch_no, $m->expires_on?->toDateString()))->flip();
 
-            if ($product === null || $line->rate === null || ! $line->rate->isPositive()) {
-                continue;
-            }
+        $lines = $order->receiptLines
+            ->filter(fn ($l) => $l->product !== null && $l->rate?->isPositive()
+                && ! $own->has($l->company_product_id.'|'.ExpiryWatch::batchKey($l->batch_no, $l->expires_on?->toDateString())))
+            ->unique('company_product_id');
+
+        foreach ($lines as $line) {
+            $product = $line->product;
 
             if ($product->purchase_rate === null || ! $product->purchase_rate->equals($line->rate)) {
                 $product->forceFill([
@@ -210,6 +223,65 @@ class ReceiveOrder
                 source: $order,
             );
         }
+    }
+
+    /**
+     * Two prices need two batches.
+     *
+     * A batch is known by its number and expiry, and sells at one price. Goods
+     * of one expiry with no number, at two prices, cannot be told apart on the
+     * shelf or at the till, so the number on the carton is asked for.
+     */
+    private function refuseUnclearBatches(Order $order): void
+    {
+        $business = $order->business;
+        $prices = app(BatchPrices::class);
+        $mine = fn ($m) => ['mrp' => $m->mrp, 'trade_price' => $m->trade_price];
+
+        $arrived = StockMovement::forBusiness($business)->with('product')
+            ->where('source_type', Order::class)->where('source_id', $order->id)->orderBy('id')->get();
+
+        // What else came in of those products under no number.
+        $others = StockMovement::forBusiness($business)
+            ->whereIn('company_product_id', $arrived->pluck('company_product_id')->unique()->all())
+            ->where(fn ($q) => $q->where('source_type', '!=', Order::class)->orWhereNull('source_id')->orWhere('source_id', '!=', $order->id))
+            ->whereNull('batch_no')
+            ->whereIn('type', [StockMovementType::Delivery, StockMovementType::Opening])
+            ->get()->groupBy('company_product_id');
+        $held = app(ExpiryWatch::class)->batchesInStock($business, $arrived->pluck('company_product_id')->unique()->values()->all());
+
+        foreach ($arrived->groupBy(fn ($m) => $m->company_product_id.'|'.ExpiryWatch::batchKey($m->batch_no, $m->expires_on?->toDateString())) as $same) {
+            $first = $same->first();
+            $batchKey = ExpiryWatch::batchKey($first->batch_no, $first->expires_on?->toDateString());
+            $at = $same->map(fn ($m) => $prices->key($business, $m->product, $mine($m)));
+            $new = $same->sum(fn ($m) => $m->packs * max(1, (int) $m->product->units_per_pack) + $m->loose);
+
+            // Only what is still on the shelf beside it matters.
+            $left = (int) (collect($held->get($first->company_product_id, []))->firstWhere('key', $batchKey)['pieces'] ?? 0);
+
+            if ($first->batch_no === null && $left > $new) {
+                $at = $at->concat($others->get($first->company_product_id, collect())
+                    ->filter(fn ($m) => ExpiryWatch::batchKey(null, $m->expires_on?->toDateString()) === $batchKey)
+                    ->map(fn ($m) => $prices->key($business, $first->product, $mine($m))));
+            }
+
+            if ($at->unique()->count() > 1) {
+                throw new RuntimeException(sprintf(
+                    '%s: stock expiring %s has more than one %s. Enter the batch number printed on each, so they can be told apart.',
+                    $first->product->label(),
+                    $first->expires_on?->format('M Y') ?? 'on no date',
+                    $business->sellsAtMrp() ? 'MRP' : 'price',
+                ));
+            }
+        }
+    }
+
+    /** A price as typed, or nothing. */
+    private function price(mixed $value): ?string
+    {
+        $value = str_replace([',', ' '], '', trim((string) $value));
+
+        return is_numeric($value) && (float) $value > 0 ? Money::of($value)->toDecimal() : null;
     }
 
     /**
@@ -309,6 +381,9 @@ class ReceiveOrder
                 // As printed on the carton, so a recall can find the goods.
                 'batch_no' => trim((string) ($row['batch_no'] ?? '')) ?: null,
                 'rate' => $rate,
+                // As printed on this batch; nothing typed means the product's.
+                'mrp' => $this->price($row['mrp'] ?? null),
+                'trade_price' => $this->price($row['trade'] ?? null),
                 'discount_percent' => null,
                 'note' => $this->note($row['note'] ?? null),
             ];

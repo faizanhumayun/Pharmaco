@@ -26,7 +26,9 @@
 
         @stack('head')
     </head>
-    <body class="side-{{ $business->business_type->value }} accent-{{ $business->accentColour()->value }} {{ $mode ? 'mode-'.$mode : '' }} h-full bg-app font-sans antialiased">
+    <body class="side-{{ $business->business_type->value }} accent-{{ $business->accentColour()->value }} {{ $mode ? 'mode-'.$mode : '' }} h-full bg-app font-sans antialiased"
+          {{-- Receiving stock opens in the workspace's own window. --}}
+          @if ($mode === 'receiving') data-workspace="{{ $business->id }}" @endif>
         <div class="flex h-full flex-col overflow-hidden">
             @include('partials.mirror-banner')
             {{ $slot }}

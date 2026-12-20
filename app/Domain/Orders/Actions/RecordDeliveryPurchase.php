@@ -32,7 +32,24 @@ class RecordDeliveryPurchase
         $paid = Money::of($data['paid'] ?? null);
         $invoice = trim((string) ($data['invoice_no'] ?? '')) ?: null;
 
-        $existing = PurchaseLine::where('order_id', $order->id)->first();
+        $existing = PurchaseLine::where('order_id', $order->id)->with('dailyEntry')->first();
+
+        // Whose money it was. A correction that does not say keeps what the
+        // bill already says.
+        $opening = (bool) ($data['opening_stock'] ?? $existing?->is_opening ?? false);
+        $byOwner = ! $opening && (isset($data['paid_by'])
+            ? $data['paid_by'] === 'owner'
+            : ($existing !== null && ! $existing->is_opening && $existing->owner_paid->isPositive()));
+        $ownerPaid = Money::zero();
+
+        if ($opening) {
+            // Part of an opening bill can still be owed; that part stays owed.
+            $owed = $existing?->is_opening ? $existing->pending() : Money::zero();
+            $ownerPaid = $amount->greaterThan($owed) ? $amount->minus($owed) : Money::zero();
+            $paid = Money::zero();
+        } elseif ($byOwner) {
+            [$ownerPaid, $paid] = [$paid, Money::zero()];
+        }
 
         // Nothing about the bill has changed, so the day is left alone. Worth
         // checking first: amending a posted day reverses and re-posts all of
@@ -40,14 +57,16 @@ class RecordDeliveryPurchase
         if ($existing !== null
             && $existing->invoice_no === $invoice
             && $existing->amount->equals($amount)
-            && $existing->paid->equals($paid)) {
+            && $existing->paid->equals($paid)
+            && $existing->owner_paid->equals($ownerPaid)
+            && $existing->is_opening === $opening) {
             return $existing;
         }
 
         // Nothing to record. An earlier line for this order is dropped, so
         // correcting a delivery down to nothing does not leave the invoice
         // behind on the day.
-        if ($amount->isZero() && $paid->isZero() && $existing === null) {
+        if ($amount->isZero() && $paid->isZero() && $ownerPaid->isZero() && $existing === null) {
             return null;
         }
 
@@ -70,19 +89,25 @@ class RecordDeliveryPurchase
          * recorded once the day had posted, which on a counter that posts the
          * day at the first sale meant almost always.
          */
-        $entry = $this->day->write($order->business, $order->business->today(), function (array $data) use ($order, $invoice, $amount, $paid) {
+        // A bill already entered is corrected on the day it is on. Written onto
+        // today instead, it would stay on its own day as well and count twice.
+        $date = $existing?->dailyEntry?->business_date ?? $order->business->today();
+
+        $entry = $this->day->write($order->business, $date, function (array $data) use ($order, $invoice, $amount, $paid, $ownerPaid, $opening) {
             $rows = array_values(array_filter(
                 $data['purchases'] ?? [],
                 fn ($row) => (int) ($row['order_id'] ?? 0) !== $order->id,
             ));
 
-            if (! ($amount->isZero() && $paid->isZero())) {
+            if (! ($amount->isZero() && $paid->isZero() && $ownerPaid->isZero())) {
                 $rows[] = [
                     'company' => $order->company->name,
                     'order_id' => $order->id,
                     'invoice_no' => $invoice ?? '',
                     'amount' => $amount->toDecimal(),
                     'paid' => $paid->toDecimal(),
+                    'owner_paid' => $ownerPaid->toDecimal(),
+                    'is_opening' => $opening,
                 ];
             }
 

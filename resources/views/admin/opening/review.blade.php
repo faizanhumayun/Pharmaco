@@ -16,6 +16,16 @@
             @include('admin.opening._position', ['position' => $position, 'fields' => $fields])
         </x-panel>
 
+        @if ($position->isEmpty())
+            <div class="rounded-md border border-gray-200 bg-white px-4 py-4 text-sm text-gray-600">
+                <p class="font-semibold">This business starts from zero.</p>
+                <p class="mt-1">
+                    Every figure is zero, so there is no opening journal to post. If the business
+                    already has stock, cash or dues, go back and enter them.
+                </p>
+            </div>
+        @endif
+
         @if ($position->isNegative())
             <div class="rounded-md border border-red-300 bg-red-50 px-4 py-4 text-sm text-red-900">
                 <p class="font-semibold">This opening position is negative.</p>
@@ -73,7 +83,7 @@
                     <x-input-error :messages="$errors->get('confirmed')" />
 
                     <p class="text-xs text-gray-500">
-                        Finalizing posts the opening journal and activates the business.
+                        {{ $position->isEmpty() ? 'Finalizing activates the business with a zero opening balance.' : 'Finalizing posts the opening journal and activates the business.' }}
                         This cannot be undone. Later corrections are posted as adjustment transactions
                         under the name of the user who makes them.
                     </p>

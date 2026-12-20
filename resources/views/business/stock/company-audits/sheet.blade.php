@@ -657,8 +657,8 @@
                         // Start at what the records hold now, so only the wrong figure is typed.
                         row.lines = row.batches.map(b => ({ key: this.next++, isNew: false, undated: ! b.batch_no && ! b.expires_on,
                                                             batch_no: b.batch_no, expires_on: b.expires_on, month: b.month,
-                                                            // Each batch at what it came in at; the MRP is the product's for now.
-                                                            rate: b.unit_cost ?? row.rate_raw, mrp: row.mrp_raw,
+                                                            // Each batch at what it came in at, and at its own MRP where it has one.
+                                                            rate: b.unit_cost ?? row.rate_raw, mrp: b.mrp ?? row.mrp_raw,
                                                             heldPacks: b.packs, heldLoose: b.loose, packs: b.packs, loose: b.loose }));
 
                         /*

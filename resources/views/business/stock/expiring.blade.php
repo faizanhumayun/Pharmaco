@@ -1,3 +1,4 @@
+@php($seesCost = auth()->user()->can('viewCosts', $business))
 {{--
     What is running out of time, soonest first.
 
@@ -85,20 +86,20 @@
             <div class="rounded-md border px-4 py-3 shadow-sm {{ $expired->isNotEmpty() ? 'border-red-200 bg-red-50' : 'border-gray-200 bg-white' }}">
                 <p class="text-xs uppercase tracking-wide {{ $expired->isNotEmpty() ? 'text-red-700' : 'text-gray-400' }}">Loss: expired, not returned</p>
                 <p class="mt-1 font-mono text-2xl font-semibold tabular-nums {{ $expired->isNotEmpty() ? 'text-red-800' : 'text-gray-400' }}">
-                    {{ $rs($loss) }}
+                    {{ $seesCost ? $rs($loss) : $expired->count() }}
                 </p>
                 <p class="mt-0.5 text-xs {{ $expired->isNotEmpty() ? 'text-red-700' : 'text-gray-400' }}">
-                    {{ number_format($expired->sum('packs')) }} {{ $business->unit()->many() }} at cost. This is a loss unless returned to the company.
+                    {{ number_format($expired->sum('packs')) }} {{ $business->unit()->many() }}{{ $seesCost ? ' at cost' : '' }}. This is a loss unless returned to the company.
                 </p>
             </div>
 
             <div class="rounded-md border px-4 py-3 shadow-sm {{ $near->isNotEmpty() ? 'border-amber-200 bg-amber-50' : 'border-gray-200 bg-white' }}">
                 <p class="text-xs uppercase tracking-wide {{ $near->isNotEmpty() ? 'text-amber-700' : 'text-gray-400' }}">At risk: near expiry</p>
                 <p class="mt-1 font-mono text-2xl font-semibold tabular-nums {{ $near->isNotEmpty() ? 'text-amber-900' : 'text-gray-400' }}">
-                    {{ $rs($nearValue) }}
+                    {{ $seesCost ? $rs($nearValue) : $near->count() }}
                 </p>
                 <p class="mt-0.5 text-xs {{ $near->isNotEmpty() ? 'text-amber-700' : 'text-gray-400' }}">
-                    {{ number_format($near->sum('packs')) }} {{ $business->unit()->many() }} at cost. Sell or return before expiry.
+                    {{ number_format($near->sum('packs')) }} {{ $business->unit()->many() }}{{ $seesCost ? ' at cost' : '' }}. Sell or return before expiry.
                 </p>
             </div>
 
@@ -122,7 +123,7 @@
                             <tr>
                                 <th class="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 sm:px-6">Company</th>
                                 <th class="px-4 py-2 text-right text-xs font-semibold uppercase tracking-wide text-gray-500">{{ Str::ucfirst($business->unit()->many()) }}</th>
-                                <th class="px-4 py-2 text-right text-xs font-semibold uppercase tracking-wide text-gray-500 sm:px-6">Loss at cost</th>
+                                @if ($seesCost) <th class="px-4 py-2 text-right text-xs font-semibold uppercase tracking-wide text-gray-500 sm:px-6">Loss at cost</th> @endif
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100">
@@ -130,7 +131,7 @@
                                 <tr>
                                     <td class="px-4 py-2 text-gray-900 sm:px-6">{{ $company }}</td>
                                     <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums text-gray-900">{{ number_format($c['packs']) }}</td>
-                                    <td class="whitespace-nowrap px-4 py-2 text-right font-mono font-semibold tabular-nums text-red-800 sm:px-6">{{ $rs($c['value']) }}</td>
+                                    @if ($seesCost) <td class="whitespace-nowrap px-4 py-2 text-right font-mono font-semibold tabular-nums text-red-800 sm:px-6">{{ $rs($c['value']) }}</td> @endif
                                 </tr>
                             @endforeach
                         </tbody>
@@ -144,7 +145,7 @@
                 <table class="min-w-full divide-y divide-gray-200 text-sm">
                     <thead class="bg-gray-50">
                         <tr>
-                            @foreach (['Product', 'Company', 'Expires', $isExpired ? 'Expired' : 'Time left', Str::ucfirst($business->unit()->many()), $isExpired ? 'Loss at cost' : 'At cost'] as $h)
+                            @foreach (['Product', 'Company', 'Expires', $isExpired ? 'Expired' : 'Time left', Str::ucfirst($business->unit()->many()), ...($seesCost ? [$isExpired ? 'Loss at cost' : 'At cost'] : [])] as $h)
                                 <th class="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-gray-500 {{ in_array($h, ['Product','Company','Expires']) ? 'text-left' : 'text-right' }} {{ $loop->first || $loop->last ? 'sm:px-6' : '' }}">{{ $h }}</th>
                             @endforeach
                         </tr>
@@ -184,7 +185,7 @@
                                         <span class="block font-sans text-xs text-gray-500">+ {{ number_format($row['loose']) }} loose {{ Str::plural($row['product']->pieceNoun(), $row['loose']) }}</span>
                                     @endif
                                 </td>
-                                <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums sm:px-6 {{ $gone ? 'font-semibold text-red-800' : 'text-gray-900' }}">{{ $rs($row['value']) }}</td>
+                                @if ($seesCost) <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums sm:px-6 {{ $gone ? 'font-semibold text-red-800' : 'text-gray-900' }}">{{ $rs($row['value']) }}</td> @endif
                             </tr>
                         @empty
                             <tr>
@@ -207,8 +208,9 @@
         </x-panel>
 
         <p class="mt-4 text-xs leading-relaxed text-gray-500">
-            Batches are calculated from the quantity in stock, with the oldest batch counted as sold first.
-            Where the batch is not certain, stock is treated as the older batch. Expired stock stays
+            Each sale is deducted from the batch it was sold from, the earliest expiry first. Sales saved
+            before batches were deducted name none, so for those the older batch is treated as still in stock.
+            A stock count by batch corrects it. Expired stock stays
             in this list and in the loss until it is deducted from stock as a return or a write-off.
             This list is calculated each time: if a delivery's expiry date is corrected, the list updates immediately.
         </p>

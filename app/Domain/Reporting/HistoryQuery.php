@@ -135,7 +135,7 @@ class HistoryQuery
                     ? null
                     : round((float) $grossProfit->toDecimal() / (float) $sales->toDecimal() * 100, 2),
 
-                'purchases' => $type(TransactionType::PurchaseCredit)->plus($type(TransactionType::PurchaseCash)),
+                'purchases' => $type(TransactionType::PurchaseCredit)->plus($type(TransactionType::PurchaseCash))->plus($type(TransactionType::PurchaseByOwner)),
                 'credit_sales' => $type(TransactionType::SaleCredit),
                 'cash_sales' => $type(TransactionType::SaleCash),
                 'collections' => $type(TransactionType::Collection),

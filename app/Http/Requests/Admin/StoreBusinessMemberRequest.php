@@ -17,7 +17,7 @@ class StoreBusinessMemberRequest extends FormRequest
     {
         return [
             'user_id' => ['required', 'integer', 'exists:users,id'],
-            'role' => ['required', Rule::enum(BusinessRole::class)],
+            'role' => ['required', Rule::enum(BusinessRole::class)->only(BusinessRole::available())],
         ];
     }
 }

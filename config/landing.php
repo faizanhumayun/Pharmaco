@@ -137,7 +137,9 @@ return [
                 'title' => 'Expiry and batch',
                 'points' => [
                     'Near-expiry stock is flagged at the counter before it is sold',
+                    'Each sale is deducted from its batch, earliest expiry first, and moves to the next batch when one runs out',
                     'A valued list of what is running out',
+                    'Batches of one product can have different MRPs: each price is its own row at the till, with its own stock and cost',
                 ],
             ],
             'distributor' => [
@@ -168,6 +170,9 @@ return [
                 'points' => [
                     'Order forms sent as PDF',
                     'Deliveries received against them, with batch and expiry',
+                    'A batch that arrives at a new rate or price keeps its own, and older stock keeps the price it had',
+                    'Stock you already had goes in as your investment, not as a cost to the shop',
+                    'Bills the owner pays from their own pocket kept apart from the shop\'s cash',
                     'Price lists imported from the company\'s own PDF',
                     'A product bought from several suppliers shows the one with the best rate, and the others beside it',
                 ],
@@ -190,6 +195,7 @@ return [
                     'What each supplier\'s goods have sold for at the counter',
                     'Pay a supplier from its own page, in full or in part',
                     'What you owe is never one lump figure',
+                    'What you already owed a company when you started, added from its page',
                     'A company entered twice, or no longer used, made inactive with its history kept',
                 ],
             ],
@@ -206,7 +212,9 @@ return [
             'distributor' => [
                 'title' => 'Control over staff',
                 'points' => [
-                    'Operators enter the day',
+                    'Operators enter the day, place orders and keep products right, without seeing the business\'s profit',
+                    'Cashiers only sell, receive payment on the day\'s bills, take returns and count the drawer',
+                    'The owner resets a staff password without calling anyone',
                     'The owner closes it',
                     'Every change is on record',
                 ],
@@ -227,6 +235,7 @@ return [
                 'status' => 'soon',
                 'points' => [
                     'Order booking by field staff',
+                    'A store keeper\'s login: receive and count stock, nothing else',
                     'Trade terms: bonus and scheme quantities, per-customer prices',
                     'Credit limits',
                 ],
@@ -248,6 +257,7 @@ return [
             'body' => 'A shop can run Pharmaco on its own computer. That computer holds the real books, and the owner reads an up-to-date copy of them from anywhere.',
             'items' => [
                 ['title' => 'No internet at the counter', 'body' => 'Bills, deliveries and the day\'s closing all work on the shop\'s computer with no connection at all.'],
+                ['title' => 'Unsaved work is safe', 'body' => 'A delivery being entered is kept as it is typed, one for each company, and so is the bill on the till. Close it, do something else, and carry on later from where it was left.'],
                 ['title' => 'A copy online every few minutes', 'body' => 'When the connection is there, the books are sent to the online copy every five minutes. While it is down they wait on the computer, which keeps them as a backup.'],
                 ['title' => 'Read from anywhere', 'body' => 'The online copy can be read but never changed, so two places can never post to the same books.'],
                 ['title' => 'Fixed without taking it away', 'body' => 'Support can pause a shop, put its books right online, and hand them straight back to the shop\'s computer.'],

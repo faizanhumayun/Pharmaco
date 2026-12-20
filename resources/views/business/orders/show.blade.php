@@ -196,7 +196,8 @@
                             Bill amount <span class="font-mono font-semibold tabular-nums text-gray-900">{{ $bill->amount->format() }}</span>
                         </span>
                         <span class="text-gray-500">
-                            Paid <span class="font-mono tabular-nums text-gray-900">{{ $bill->paid->format() }}</span>
+                            {{ $bill->is_opening ? 'Opening stock, owner\'s investment' : ($bill->owner_paid->isPositive() ? 'Paid by the owner' : 'Paid') }}
+                            <span class="font-mono tabular-nums text-gray-900">{{ $bill->settled()->format() }}</span>
                         </span>
                         @php($owed = $bill->pending())
                         {{-- A negative is not a negative debt: it is money paid
@@ -234,8 +235,10 @@
                             {{ Str::plural($business->unit()->one(), $order->receiptLines->sum('packs')) }}</span>
                             already added to stock and available for sale.
                         </span>
-                        <a href="{{ route('businesses.stock.index', $business) }}"
-                           class="ml-auto font-medium underline">View stock</a>
+                        @can('verifyStock', $business)
+                            <a href="{{ route('businesses.stock.index', $business) }}"
+                               class="ml-auto font-medium underline">View stock</a>
+                        @endcan
                     </div>
 
                     @if ($bill->dailyEntry->isEditable())

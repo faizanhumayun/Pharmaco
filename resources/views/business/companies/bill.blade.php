@@ -8,7 +8,10 @@
 
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-gray-200 px-4 py-2.5 ring-1 ring-gray-300">
             <div class="min-w-0">
-                <x-back-link :href="route('businesses.companies.show', [$business, $company])" :label="$company->name.' statement'" />
+                {{-- Company accounts are not open to everyone who may see a bill. --}}
+                @can('configure', $business)
+                    <x-back-link :href="route('businesses.companies.show', [$business, $company])" :label="$company->name.' statement'" />
+                @endcan
                 <h1 class="flex flex-wrap items-center gap-x-2 text-lg font-semibold text-gray-900">
                     <span class="truncate">Bill {{ $bill->invoice_no ?: 'without an invoice number' }}</span>
                     <span class="text-sm font-normal text-gray-500">{{ $company->name }}</span>
@@ -51,7 +54,8 @@
             <x-stat label="Bill date" :value="$bill->dailyEntry?->business_date->format('d M Y') ?? '—'"
                     :hint="$order?->receiver ? 'Received by '.$order->receiver->name : null" />
             <x-stat label="Bill amount" :value="$bill->amount->format()" />
-            <x-stat label="Paid at the time" :value="$bill->paid->format()" />
+            <x-stat :label="$bill->is_opening ? 'Opening stock' : 'Paid at the time'" :value="$bill->settled()->format()"
+                    :hint="$bill->is_opening ? 'Owner\'s investment' : ($bill->owner_paid->isPositive() ? 'Paid by the owner' : null)" />
             <x-stat label="Left on account" :value="$bill->pending()->format()"
                     hint="Before any trade discount on the day" />
         </div>

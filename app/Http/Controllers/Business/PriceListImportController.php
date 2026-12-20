@@ -36,7 +36,7 @@ class PriceListImportController extends Controller
 
     public function index(Business $business, Company $company): View
     {
-        $this->authorize('viewProducts', $business);
+        $this->authorize('viewCosts', $business);
 
         return view('business.companies.imports.index', [
             'business' => $business,
@@ -97,7 +97,7 @@ class PriceListImportController extends Controller
         Company $company,
         CompanyProductImport $productImport,
     ): View {
-        $this->authorize('viewProducts', $business);
+        $this->authorize('viewCosts', $business);
 
         $rows = $productImport->rows();
 
@@ -211,7 +211,7 @@ class PriceListImportController extends Controller
     /** The company's own file, so a figure can be checked against its page. */
     public function file(Business $business, Company $company, CompanyProductImport $productImport): StreamedResponse
     {
-        $this->authorize('viewProducts', $business);
+        $this->authorize('viewCosts', $business);
 
         abort_if($productImport->stored_path === null, 404);
         abort_unless(Storage::disk('local')->exists($productImport->stored_path), 404);

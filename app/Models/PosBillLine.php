@@ -96,10 +96,18 @@ class PosBillLine extends Model
      * The quantity is a bare number; `unit` says what it counts when that is
      * not whole packs ("tablet"), and is printed under the name.
      *
-     * @return list<array{first: bool, qty: string, unit: ?string, rate: Money, amount: Money}>
+     * A line that came out of several batches is a set of rows for each, with
+     * that batch's own quantity and amount. They still add up to the line.
+     *
+     * @param  list<array{pieces: int}>  $batches  from {@see \App\Domain\Stock\BillBatches::printed()}
+     * @return list<array{first: bool, qty: string, unit: ?string, rate: Money, amount: Money, batch?: ?array}>
      */
-    public function printedRows(): array
+    public function printedRows(array $batches = []): array
     {
+        if (count($batches) > 1) {
+            return $this->rowsByBatch($batches);
+        }
+
         $packs = $this->unit_price->times($this->quantity);
         $rows = [];
 
@@ -120,6 +128,33 @@ class PosBillLine extends Model
         }
 
         return $rows;
+    }
+
+    /** @param  list<array{pieces: int}>  $batches */
+    private function rowsByBatch(array $batches): array
+    {
+        $size = max(1, (int) $this->units_per_pack);
+        $rows = [];
+
+        foreach ($batches as $batch) {
+            $packs = intdiv($batch['pieces'], $size);
+            $loose = $batch['pieces'] % $size;
+
+            if ($packs > 0) {
+                $rows[] = ['qty' => (string) $packs, 'unit' => null, 'rate' => $this->unit_price, 'amount' => $this->unit_price->times($packs), 'batch' => $batch];
+            }
+
+            if ($loose > 0) {
+                $rows[] = ['qty' => (string) $loose, 'unit' => $this->product?->pieceNoun() ?? 'piece', 'rate' => $this->piecePrice(), 'amount' => $this->piecePrice()->times($loose), 'batch' => $batch];
+            }
+        }
+
+        // A pack made up of two batches is charged as a pack; whatever paisas
+        // its pieces leave over go on the last row.
+        $last = array_key_last($rows);
+        $rows[$last]['amount'] = $rows[$last]['amount']->plus($this->line_total->minus(Money::sum(array_column($rows, 'amount'))));
+
+        return array_map(fn (array $row, int $i) => ['first' => $i === 0] + $row, $rows, array_keys($rows));
     }
 
     /** Sold beyond what the books held — the count needs looking at. */

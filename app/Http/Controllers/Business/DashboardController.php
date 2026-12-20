@@ -30,8 +30,16 @@ class DashboardController extends Controller
             ]);
         }
 
+        $figures = $query->build($business);
+
         return view('business.dashboard', [
             'business' => $business,
+            // Asked about only while it shows: the shop's cash is below zero,
+            // or nothing has been sold yet. Always there under Companies.
+            'openingToReview' => $user->can('recordOwnerEquity', $business)
+                && ($figures['cash']->isNegative() || app(\App\Domain\Opening\OpeningStock::class)->isDefault($business))
+                    ? app(\App\Domain\Opening\OpeningStock::class)->candidates($business)->where('before', true)->whereNull('blocked')->count()
+                    : 0,
             // Operators deliberately do not see the overall position: they do
             // not need the business's financial standing to enter the day.
             'showPosition' => $user->can('viewReports', $business),
@@ -49,7 +57,15 @@ class DashboardController extends Controller
                 ->whereDate('business_date', $business->today()->toDateString())
                 ->with(['purchaseLines.company', 'expenseLines.category'])
                 ->first(),
-            ...$query->build($business),
+            // The last day anything came in before today: the card is today's
+            // only, so after midnight it says where yesterday's went.
+            'lastSupplyDay' => DailyEntry::forBusiness($business)
+                ->whereDate('business_date', '<', $business->today()->toDateString())
+                ->whereHas('purchaseLines')
+                ->with('purchaseLines')
+                ->latest('business_date')
+                ->first(),
+            ...$figures,
         ]);
     }
 }

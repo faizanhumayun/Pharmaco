@@ -3,10 +3,13 @@
 namespace App\Http\Controllers\Business;
 
 use App\Domain\Businesses\Actions\AddTeamMember;
+use App\Domain\Businesses\Actions\ResetMemberPassword;
 use App\Domain\Businesses\Actions\UpdateTeamMember;
+use App\Domain\Businesses\RoleGuide;
 use App\Domain\Businesses\TeamRuleViolation;
 use App\Enums\BusinessRole;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Business\ResetMemberPasswordRequest;
 use App\Http\Requests\Business\StoreTeamMemberRequest;
 use App\Http\Requests\Business\UpdateTeamMemberRequest;
 use App\Models\Business;
@@ -39,6 +42,7 @@ class TeamController extends Controller
                 fn (User $a, User $b) => strcasecmp($a->name, $b->name),
             ]),
             'roles' => BusinessRole::cases(),
+            'abilities' => RoleGuide::table(),
         ]);
     }
 
@@ -79,5 +83,22 @@ class TeamController extends Controller
         return redirect()
             ->route('businesses.team.index', $business)
             ->with('status', "{$member->name} updated.");
+    }
+
+    public function password(
+        ResetMemberPasswordRequest $request,
+        Business $business,
+        User $member,
+        ResetMemberPassword $action,
+    ): RedirectResponse {
+        try {
+            $action->handle($business, $member, $request->string('password')->toString(), $request->user());
+        } catch (TeamRuleViolation $e) {
+            throw ValidationException::withMessages(['password' => $e->getMessage()])->errorBag("password{$member->id}");
+        }
+
+        return redirect()
+            ->route('businesses.team.index', $business)
+            ->with('status', "{$member->name} has a new password and is signed out everywhere. Give it to them yourself.");
     }
 }

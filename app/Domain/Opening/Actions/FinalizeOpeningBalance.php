@@ -36,10 +36,6 @@ class FinalizeOpeningBalance
 
         $position = $this->calculator->fromRecord($opening);
 
-        if ($position->isEmpty()) {
-            throw new LedgerException('The opening balance is empty. Enter the figures before finalizing.');
-        }
-
         if ($position->needsExplanation() && trim((string) $opening->notes) === '') {
             throw new LedgerException(
                 'The balancing figure is large compared to the assets entered. '
@@ -50,7 +46,10 @@ class FinalizeOpeningBalance
         $business = $opening->business;
 
         return DB::transaction(function () use ($opening, $business, $position, $by, $confirmation) {
-            $transaction = $this->poster->post(new PostingSpec(
+            // A new business may start from nothing. There is then no journal
+            // to post: every balance is already zero, and the poster rightly
+            // refuses a transaction without an amount.
+            $transaction = $position->isEmpty() ? null : $this->poster->post(new PostingSpec(
                 business: $business,
                 date: $opening->opening_date,
                 type: TransactionType::Opening,
@@ -62,7 +61,7 @@ class FinalizeOpeningBalance
 
             $opening->forceFill([
                 'status' => OpeningBalanceStatus::Finalized,
-                'transaction_id' => $transaction->id,
+                'transaction_id' => $transaction?->id,
                 'finalized_by' => $by->id,
                 'finalized_at' => now(),
                 'total_assets' => $position->assets->toDecimal(),

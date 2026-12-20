@@ -19,6 +19,10 @@
  * box while the arrows move the list, so typing and choosing do not fight. It appears by itself once a select
  * has more than ten choices, or always on one marked <select data-search>.
  *
+ * An option can carry a figure and a warning beside its words: data-aside
+ * ("21 in stock") is drawn at the right in the business's own colour, and
+ * data-tag ("Expired") as a chip, red with data-tone="bad", else amber.
+ *
  * The classes here are Tailwind's, read from the same tokens as every page
  * (tailwind.config.js scans this file).
  */
@@ -44,9 +48,36 @@ function label(select) {
     return select.options[select.selectedIndex]?.textContent.trim() || '—';
 }
 
+/** The figure and the chip an option carries, drawn beside its words. */
+function extras(option) {
+    const { aside, tag, tone } = option?.dataset ?? {};
+    const drawn = [];
+
+    if (tag) {
+        const chip = document.createElement('span');
+        chip.className = 'shrink-0 rounded px-1.5 py-0.5 text-[0.6875rem] font-semibold leading-tight text-white '
+            + (tone === 'bad' ? 'bg-red-600' : 'bg-amber-500');
+        chip.textContent = tag;
+        drawn.push(chip);
+    }
+
+    if (aside) {
+        const figure = document.createElement('span');
+        figure.className = 'ml-auto shrink-0 whitespace-nowrap font-semibold tabular-nums text-emerald-700';
+        figure.textContent = aside;
+        drawn.push(figure);
+    }
+
+    return drawn;
+}
+
 /** Rebuilds the list from the select as it is now: options can change under us. */
 function fill(select, menu, button) {
     menu.replaceChildren();
+    // Figures beside the words need the room; the words must not be cut for them.
+    const wide = [...select.options].some(option => option.dataset.aside);
+    menu.classList.toggle('max-w-xs', ! wide);
+    menu.classList.toggle('max-w-md', wide);
 
     for (const option of select.options) {
         const item = document.createElement('button');
@@ -60,7 +91,7 @@ function fill(select, menu, button) {
         const text = document.createElement('span');
         text.className = 'min-w-0 truncate';
         text.textContent = option.textContent.trim() || '—';
-        item.append(text);
+        item.append(text, ...extras(option));
 
         if (option.selected) {
             const tick = document.createElement('span');
@@ -211,7 +242,11 @@ function enhance(select) {
 
     const text = document.createElement('span');
     text.className = 'min-w-0 truncate';
-    button.append(text);
+    // What is chosen, with its figure and chip where it has them.
+    const shown = document.createElement('span');
+    shown.className = 'flex min-w-0 flex-1 items-center gap-2';
+    shown.append(text);
+    button.append(shown);
     button.insertAdjacentHTML('beforeend', DOTS);
 
     const menu = document.createElement('div');
@@ -231,7 +266,14 @@ function enhance(select) {
     const sync = () => {
         const now = label(select);
 
+        const option = select.options[select.selectedIndex];
+        const beside = [option?.dataset.tag, option?.dataset.tone, option?.dataset.aside].join('|');
+
         if (text.textContent !== now) text.textContent = now;
+        if ((shown.dataset.beside ?? '||') !== beside) {
+            shown.dataset.beside = beside;
+            shown.replaceChildren(text, ...extras(option));
+        }
         if (button.disabled !== select.disabled) button.disabled = select.disabled;
     };
 

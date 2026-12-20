@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class PurchaseLine extends Model
 {
     protected $fillable = [
-        'daily_entry_id', 'company_id', 'company_name', 'order_id', 'invoice_no', 'amount', 'paid',
+        'daily_entry_id', 'company_id', 'company_name', 'order_id', 'invoice_no', 'amount', 'paid', 'owner_paid', 'is_opening',
     ];
 
     protected function casts(): array
@@ -18,6 +18,9 @@ class PurchaseLine extends Model
         return [
             'amount' => MoneyCast::class,
             'paid' => MoneyCast::class,
+            // The owner's own money, never the drawer's: their investment.
+            'owner_paid' => MoneyCast::class,
+            'is_opening' => 'boolean',
         ];
     }
 
@@ -40,7 +43,13 @@ class PurchaseLine extends Model
     /** What is still owed on this invoice, before any trade discount. */
     public function pending(): Money
     {
-        return $this->amount->minus($this->paid);
+        return $this->amount->minus($this->settled());
+    }
+
+    /** What has been paid on it, by the shop and by the owner. */
+    public function settled(): Money
+    {
+        return $this->paid->plus($this->owner_paid);
     }
 
     public function label(): string

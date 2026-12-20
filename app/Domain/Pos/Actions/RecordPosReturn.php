@@ -4,12 +4,11 @@ namespace App\Domain\Pos\Actions;
 
 use App\Domain\Daily\DayWriter;
 use App\Domain\Market\Outstanding;
-use App\Enums\StockMovementType;
+use App\Domain\Stock\Actions\RecordStockMovements;
 use App\Exceptions\LedgerException;
 use App\Models\PosBill;
 use App\Models\PosBillLine;
 use App\Models\PosReturn;
-use App\Models\StockMovement;
 use App\Models\User;
 use App\Support\Money;
 use Illuminate\Support\Carbon;
@@ -33,10 +32,11 @@ class RecordPosReturn
     public function __construct(
         private readonly DayWriter $day,
         private readonly Outstanding $outstanding,
+        private readonly RecordStockMovements $movements,
     ) {}
 
     /**
-     * @param  array<int, array{line_id: int, quantity?: int, loose?: int}>  $items
+     * @param  array<int, array{line_id: int, quantity?: int, loose?: int, batch?: ?string}>  $items
      */
     public function handle(PosBill $bill, array $items, ?string $reason, User $by, ?Carbon $date = null): PosReturn
     {
@@ -146,28 +146,14 @@ class RecordPosReturn
             ]);
 
             foreach ($rows as $row) {
-                $line = $return->lines()->create($row);
-
-                // A line typed by hand names no product; there is nothing to
-                // put back on a shelf the books do not know about.
-                if ($line->company_product_id === null) {
-                    continue;
-                }
-
-                StockMovement::create([
-                    'business_id' => $business->id,
-                    'company_product_id' => $line->company_product_id,
-                    'business_date' => $date->toDateString(),
-                    'type' => StockMovementType::SaleReturn,
-                    'packs' => $line->quantity,
-                    'loose' => $line->loose_quantity,
-                    'unit_cost' => $line->unit_cost->toDecimal(),
-                    'source_type' => $return->getMorphClass(),
-                    'source_id' => $return->id,
-                    'note' => 'Returned on '.$return->reference().' against bill '.$bill->reference(),
-                    'created_by' => $by->id,
-                ]);
+                $return->lines()->create($row);
             }
+
+            // Back on the shelf, into the batches it was sold out of.
+            $this->movements->forReturn($return, $bill, $by, collect($items)
+                ->filter(fn ($item) => filled($item['batch'] ?? null))
+                ->mapWithKeys(fn ($item) => [(int) $item['line_id'] => (string) $item['batch']])
+                ->all());
 
             // Onto the day: a return for its value, and the profit handed back.
             $entry = $this->day->write($business, $date, function (array $data) use ($return, $bill) {

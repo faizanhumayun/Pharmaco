@@ -109,6 +109,10 @@ class DashboardQuery
             'payables' => $payables,
             'customerAdvances' => $this->balances->asAt($business, AccountCode::CustomerAdvances, $date),
             'companyAdvances' => $this->balances->asAt($business, AccountCode::AdvancesToCompanies, $date),
+            // What the owner has put in: the starting position, and money and
+            // stock brought in since.
+            'investment' => $this->balances->asAt($business, AccountCode::OwnerCapital, $date)
+                ->plus($this->balances->asAt($business, AccountCode::OpeningBalanceEquity, $date)),
             'openingEquity' => $this->balances->asAt($business, AccountCode::OpeningBalanceEquity, $date),
 
             'today' => [

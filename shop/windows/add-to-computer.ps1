@@ -14,7 +14,8 @@
 #>
 
 $ErrorActionPreference = 'Stop'
-$Kit = $PSScriptRoot
+# Not $PSScriptRoot, nor Invoke-WebRequest below: Windows 7 has neither.
+$Kit = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Port = 8080
 
 Write-Host ''
@@ -35,7 +36,9 @@ $Address = "http://$typed"
 
 # Checked before anything is made, so a mistyped address is said at once.
 try {
-    Invoke-WebRequest -Uri "$Address/login" -UseBasicParsing -TimeoutSec 8 | Out-Null
+    $request = [Net.WebRequest]::Create("$Address/login")
+    $request.Timeout = 8000
+    $request.GetResponse().Close()
     Write-Host "Found Pharmaco at $Address" -ForegroundColor Green
 } catch {
     Write-Host ''

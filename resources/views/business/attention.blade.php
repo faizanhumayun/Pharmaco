@@ -128,7 +128,7 @@
                             </div>
 
                             <a href="{{ route($step['route'], $business) }}"
-                               @if ($step['new_tab'] ?? false) target="_blank" rel="noopener" @endif
+                               @if ($step['new_tab'] ?? false) target="_blank" rel="opener" @endif
                                @class([
                                    'shrink-0 whitespace-nowrap rounded-md px-3 py-2 text-sm font-semibold transition',
                                    'bg-emerald-700 text-white hover:bg-emerald-800' => $open,

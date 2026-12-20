@@ -2,6 +2,8 @@
 
 namespace App\Domain\Stock\Audits\Actions;
 
+use App\Domain\Stock\BatchPrices;
+use App\Support\Money;
 use App\Domain\Products\Actions\UpdateProduct;
 use App\Domain\Stock\Actions\RecordStockCount;
 use App\Models\CompanyProduct;
@@ -54,6 +56,12 @@ class CountAuditItem
             $fields = $data['product'] ?? [];
             foreach (array_reverse($data['batches'] ?? []) as $line) {
                 if (! empty($line['is_new']) && (! empty($line['unit_cost']) || ! empty($line['mrp']))) {
+                    // The packs already on the books keep the price they had.
+                    if (! isset($fields['mrp']) && ! empty($line['mrp'])
+                        && $item->product->mrp !== null && ! $item->product->mrp->equals(Money::of($line['mrp']))) {
+                        app(BatchPrices::class)->hold($item->product);
+                    }
+
                     $fields += array_filter(['purchase_rate' => $line['unit_cost'] ?? null, 'mrp' => $line['mrp'] ?? null]);
                     break;
                 }

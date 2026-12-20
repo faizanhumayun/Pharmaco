@@ -125,7 +125,7 @@ class CorrectOpeningBalance
      * would carry the uncorrected start — a drawer expected to hold less than
      * it did, and a closing screen that could never agree with the count.
      */
-    private function openPeriodDate(\App\Models\Business $business): \Illuminate\Support\Carbon
+    public function openPeriodDate(\App\Models\Business $business): \Illuminate\Support\Carbon
     {
         $today = $business->today();
         $afterOpening = $business->opening_date->copy()->addDay();

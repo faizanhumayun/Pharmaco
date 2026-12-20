@@ -21,7 +21,7 @@
         'collections' => ['Pending collections', $collections->count()],
         'payments' => ['Supplier payments', $payments->count() + ($entry?->company_payment_cash?->isPositive() ? 1 : 0)],
         'expenses' => ['Expenses', $expenses->count()],
-        'history' => ['Change history', $history->count() + ($close ? $close['history']->count() : 0)],
+        'history' => ['Change history', $history->count() + ($close && $seesProfit ? $close['history']->count() : 0)],
     ];
     $sections = array_filter($sections);
 
@@ -184,8 +184,8 @@
                             <h2 class="{{ $rowTitle }}">Purchases</h2>
                             <dl class="{{ $row }}">
                                 <x-stat label="Purchases" :value="$rs($totals['purchases'])"
-                                        :hint="$purchases->count() . ' ' . Str::plural('invoice', $purchases->count()) . ' received today'" />
-                                <x-stat label="Paid for today's supply" :value="$rs($totals['purchases_paid'])" hint="Paid on today's invoices" />
+                                        :hint="$purchases->count() . ' ' . Str::plural('invoice', $purchases->count()) . ' received today' . ($totals['opening_stock']->isPositive() ? ' · opening stock of ' . $rs($totals['opening_stock']) . ' is not counted here' : '')" />
+                                <x-stat label="Paid for today's supply" :value="$rs($totals['purchases_paid'])" :hint="'Paid on today\'s invoices' . ($totals['purchases_by_owner']->isPositive() ? ' · ' . $rs($totals['purchases_by_owner']) . ' more paid by the owner' : '')" />
                                 <div @class(['rounded-lg border px-4 py-4', 'border-amber-200 bg-amber-50' => $totals['purchases_pending']->isPositive(), 'border-line bg-white' => ! $totals['purchases_pending']->isPositive()])>
                                     <dt @class(['text-xs font-medium uppercase tracking-wide', 'text-amber-800' => $totals['purchases_pending']->isPositive(), 'text-gray-500' => ! $totals['purchases_pending']->isPositive()])>Pending on today's supply</dt>
                                     <dd @class(['mt-1 font-mono text-xl font-semibold tabular-nums xl:text-2xl', 'text-amber-900' => $totals['purchases_pending']->isPositive(), 'text-gray-900' => ! $totals['purchases_pending']->isPositive()])>{{ $rs($totals['purchases_pending']) }}</dd>
@@ -357,7 +357,7 @@
                                             @php($left = $line->pending())
                                             <tr class="hover:bg-gray-50">
                                                 <td class="px-4 py-2 sm:px-6">
-                                                    @if ($line->company)
+                                                    @if ($line->company && auth()->user()->can('configure', $business))
                                                         <a href="{{ route('businesses.companies.show', [$business, $line->company]) }}" class="font-medium text-gray-900 hover:text-emerald-700">{{ $line->company->name }}</a>
                                                     @else
                                                         <span class="text-gray-900">{{ $line->label() }}</span>
@@ -371,7 +371,9 @@
                                                     @endif
                                                 </td>
                                                 <td class="{{ $num }} text-gray-900">{{ $rs($line->amount) }}</td>
-                                                <td class="{{ $num }} text-gray-600">{{ $rs($line->paid) }}</td>
+                                                <td class="{{ $num }} text-gray-600">{{ $rs($line->settled()) }}
+                                                    @if ($line->owner_paid->isPositive()) <span class="block font-sans text-xs text-gray-500">{{ $line->is_opening ? 'opening stock' : 'by the owner' }}</span> @endif
+                                                </td>
                                                 <td class="{{ $num }} sm:px-6 {{ $left->isPositive() ? 'font-semibold text-amber-700' : 'text-gray-400' }}">
                                                     {{ $left->isNegative() ? '0.00' : $rs($left) }}
                                                 </td>
@@ -384,8 +386,8 @@
                                         <tfoot class="border-t border-gray-200 bg-gray-50 font-semibold">
                                             <tr>
                                                 <td colspan="2" class="px-4 py-2 text-gray-900 sm:px-6">{{ $purchases->count() }} {{ Str::plural('invoice', $purchases->count()) }}</td>
-                                                <td class="{{ $num }}">{{ $rs($totals['purchases']) }}</td>
-                                                <td class="{{ $num }}">{{ $rs($totals['purchases_paid']) }}</td>
+                                                <td class="{{ $num }}">{{ $rs($totals['purchases']->plus($totals['opening_stock'])) }}</td>
+                                                <td class="{{ $num }}">{{ $rs(\App\Support\Money::sum($purchases->map(fn ($l) => $l->settled()))) }}</td>
                                                 <td class="{{ $num }} sm:px-6">{{ $rs(\App\Support\Money::sum($purchases->map(fn ($l) => $l->pending()->isNegative() ? \App\Support\Money::zero() : $l->pending()))) }}</td>
                                             </tr>
                                         </tfoot>
@@ -466,7 +468,7 @@
                                         @foreach ($payments as $line)
                                             <tr>
                                                 <td class="px-4 py-2 sm:px-6">
-                                                    @if ($line->company)
+                                                    @if ($line->company && auth()->user()->can('configure', $business))
                                                         <a href="{{ route('businesses.companies.show', [$business, $line->company]) }}" class="font-medium text-gray-900 hover:text-emerald-700">{{ $line->company->name }}</a>
                                                     @else
                                                         <span class="text-gray-900">{{ $line->label() }}</span>
@@ -547,7 +549,7 @@
                         @include('business.partials.change-history', [
                             'panelDescription' => 'Who added what to this day, and when.',
                         ])
-                        @if ($close)
+                        @if ($close && $seesProfit)
                             @include('business.partials.change-history', [
                                 'history' => $close['history'],
                                 'panelTitle' => 'Cash count and closing',

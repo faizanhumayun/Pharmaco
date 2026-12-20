@@ -11,6 +11,7 @@ use App\Enums\TransactionType;
 use App\Models\PosBillLine;
 use App\Support\Money;
 use App\Models\StockCount;
+use App\Models\StockCountLine;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -50,15 +51,14 @@ class ResolveStockCount
             $difference = intdiv($pieces, $per);
             $loose = $pieces % $per;
 
-            $found = $pieces > 0
-                ? $count->lines
-                    ->filter(fn ($l) => $l->expires_on !== null && $l->difference($per) > 0)
-                    ->sortByDesc(fn ($l) => $l->difference($per))
-                    ->first()
-                : null;
+            // The batch that grew most, or the one that shrank most.
+            $found = $count->lines
+                ->filter(fn ($l) => $l->difference($per) * $pieces > 0)
+                ->sortByDesc(fn ($l) => abs($l->difference($per)))
+                ->first();
 
-            // Undated stock found to be a real batch goes onto that batch first.
-            $this->redate($count, $by);
+            // The rest of what was found batch by batch, between the batches.
+            $this->redate($count, $by, $found, $pieces);
 
             // The adjustment carries the count's own words about what happened,
             // so the movement explains itself on the product's page.
@@ -76,9 +76,8 @@ class ResolveStockCount
                 )),
                 $by,
                 loose: $loose,
-                // Stock found on the shelf came in with a date like any other,
-                // so it goes on the books under the batch it was found as —
-                // the one that grew most — and the expiry watch can see it.
+                // Against the batch it was found on, so the expiry watch and
+                // the till know which one it is.
                 expiresOn: $found?->expires_on?->toDateString(),
                 batchNo: $found?->batch_no,
             );
@@ -162,50 +161,41 @@ class ResolveStockCount
     }
 
     /**
-     * Stock on the books without a date, found on the shelf under a batch.
+     * Each batch put to what was found of it.
      *
-     * Stock entered before dates were kept has no expiry, so nothing warns
-     * about it. When a count finds it under a real batch, that quantity moves
-     * from undated to the batch: out of one, into the other, the same amount.
-     * The total and the value are unchanged, so nothing is posted to the
-     * ledger — only the expiry watch learns what it is holding.
+     * The total is one thing and how it is shared among the batches another:
+     * a count can find three fewer of one carton and three more of the next,
+     * or find undated stock under a real batch. What was found short of one
+     * batch goes onto the batch it was found as: out of one, into the other,
+     * the same amount. The total and the value are unchanged, so nothing is
+     * posted to the ledger — only the batches learn what they are holding.
+     *
+     * @param  \App\Models\StockCountLine|null  $settled  the line the count's own difference was put on
+     * @param  int  $already  how many pieces that was, signed
      */
-    public function redate(StockCount $count, User $by): void
+    public function redate(StockCount $count, User $by, ?StockCountLine $settled = null, int $already = 0): void
     {
         $count->loadMissing('lines', 'product');
         $per = max(1, (int) $count->product->units_per_pack);
+        $note = sprintf('Batches corrected on stock count %s', $count->business_date->format('j M Y'));
 
-        $undated = $count->lines->first(fn ($l) => ! $l->is_new && $l->batch_no === null && $l->expires_on === null);
-        $shrunk = $undated ? max(0, -$undated->difference($per)) : 0;
+        $shifts = $count->lines
+            ->map(fn (StockCountLine $line) => [
+                'line' => $line,
+                'pieces' => $line->difference($per) - ($settled !== null && $line->is($settled) ? $already : 0),
+            ])
+            ->filter(fn (array $shift) => $shift['pieces'] !== 0);
 
-        $found = $count->lines->filter(fn ($l) => $l->is_new && $l->expires_on !== null
-            && $l->counted_packs * $per + $l->counted_loose > 0);
-
-        $moved = min($shrunk, (int) $found->sum(fn ($l) => $l->counted_packs * $per + $l->counted_loose));
-
-        if ($moved <= 0) {
+        // Between batches only: a list that does not come back to nothing is
+        // not one batch's goods found as another's.
+        if ($shifts->sum('pieces') !== 0) {
             return;
         }
 
-        $note = sprintf('Dated on stock count %s', $count->business_date->format('j M Y'));
-
-        // Out of the undated stock…
-        $this->movements->adjust($count->business, $count->product, -intdiv($moved, $per),
-            StockMovementType::Adjustment, $note, $by, loose: -($moved % $per));
-
-        // …and into each batch it was found as, in turn.
-        $left = $moved;
-        foreach ($found as $line) {
-            $take = min($left, $line->counted_packs * $per + $line->counted_loose);
-            $left -= $take;
-
-            $this->movements->adjust($count->business, $count->product, intdiv($take, $per),
-                StockMovementType::Adjustment, $note, $by, loose: $take % $per,
-                expiresOn: $line->expires_on->toDateString(), batchNo: $line->batch_no);
-
-            if ($left === 0) {
-                break;
-            }
+        foreach ($shifts as ['line' => $line, 'pieces' => $pieces]) {
+            $this->movements->adjust($count->business, $count->product, intdiv($pieces, $per),
+                StockMovementType::Adjustment, $note, $by, loose: $pieces % $per,
+                expiresOn: $line->expires_on?->toDateString(), batchNo: $line->batch_no);
         }
     }
 }

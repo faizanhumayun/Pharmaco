@@ -153,7 +153,13 @@ class CollectionController extends Controller
 
     public function store(Request $request, Business $business, RecordCollection $action): RedirectResponse
     {
-        $this->authorize('create', [DailyEntry::class, $business]);
+        // The till takes what is pending on a bill of today's; any other
+        // collection is for those who enter the day.
+        $fromTill = ! $request->user()->can('create', [DailyEntry::class, $business]);
+
+        if ($fromTill) {
+            $this->authorize('collectAtPos', $business);
+        }
 
         $data = $request->validate([
             'pharmacy_id' => ['required', 'integer'],
@@ -179,6 +185,7 @@ class CollectionController extends Controller
                 via: ! empty($data['via'])
                     ? \App\Models\BusinessPaymentMethod::forBusiness($business)->active()->find((int) $data['via'])
                     : null,
+                todaysBillOnly: $fromTill,
             );
         } catch (LedgerException $e) {
             throw ValidationException::withMessages(['amount' => $e->getMessage()]);

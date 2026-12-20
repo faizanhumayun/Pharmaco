@@ -31,10 +31,13 @@ return [
      * Tables that are never copied: the machinery of one installation, not
      * the books. Sessions, caches and queues belong to whichever computer is
      * running; the security code and platform switches are each side's own.
+     * A delivery or bill still being typed is nobody's books yet, and copying it
+     * would send the whole snapshot again at every keystroke.
      */
     'skip_tables' => [
         'migrations', 'sessions', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs',
         'password_reset_tokens', 'shop_mirrors', 'system_settings', 'security_codes',
+        'unfinished_deliveries', 'unfinished_bills',
     ],
 
     // Filled in for the length of a request served from a shop's copy.

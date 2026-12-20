@@ -1,0 +1,33 @@
+=====================================================================
+  PHARMACO FOR 32-BIT WINDOWS 7
+  Read this first, then follow "READ ME FIRST.txt"
+=====================================================================
+
+This kit is for a shop's computer with 32-bit Windows 7. On 64-bit
+Windows 10 or 11 use the ordinary kit, pharmaco-shop-windows.zip.
+
+BEFORE INSTALLING
+ 1. Service Pack 1 must be installed. Right-click Computer ->
+    Properties: it must say "Service Pack 1".
+ 2. Install Google Chrome. Version 109 is the last one for Windows 7.
+    Internet Explorer cannot show Pharmaco.
+
+INSTALLING
+ 1. Copy pharmaco-shop-windows7-32bit.zip to the computer.
+ 2. Right-click it -> Extract All.
+ 3. Double-click "Install Pharmaco" and click Yes.
+    An earlier attempt that stopped with an error needs no cleaning up.
+
+Everything else is the same as in "READ ME FIRST.txt". Where it says
+pharmaco-shop-windows.zip, use pharmaco-shop-windows7-32bit.zip,
+for updates too.
+
+KEEP IN MIND
+ - Windows 7 and the programs in this kit no longer get security fixes.
+   Do not use this computer for browsing or email, and never open port
+   8080 to the internet in the router.
+ - Set up the online copy (Step 1), or copy the backups to a USB drive
+   often: this is an old computer and it holds the books.
+ - When the computer is replaced, install the ordinary kit on the new
+   one and bring the books across as described under "If this computer
+   is lost, stolen or broken".

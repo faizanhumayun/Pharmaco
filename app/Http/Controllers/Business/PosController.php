@@ -5,7 +5,12 @@ namespace App\Http\Controllers\Business;
 use App\Domain\Ledger\BalanceService;
 use App\Domain\Market\Outstanding;
 use App\Domain\Pos\Actions\RecordPosSale;
+use App\Domain\Pos\BillLines;
+use App\Domain\Pos\UnfinishedBills;
 use App\Domain\Products\ProductLabel;
+use App\Domain\Stock\BatchPrices;
+use App\Domain\Stock\BatchAllocator;
+use App\Domain\Stock\BillBatches;
 use App\Domain\Stock\ExpiryWatch;
 use App\Domain\Stock\StockLedger;
 use App\Enums\ReceiptFormat;
@@ -22,6 +27,7 @@ use App\Support\Money;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -40,6 +46,10 @@ class PosController extends Controller
         StockLedger $stock,
         BalanceService $balances,
         ExpiryWatch $expiry,
+        BatchAllocator $allocator,
+        BillBatches $batches,
+        BatchPrices $prices,
+        BillLines $billLines,
     ): View|RedirectResponse {
         $this->authorize('sellAtPos', $business);
 
@@ -68,17 +78,36 @@ class PosController extends Controller
         $onHand = $stock->onHandByProduct($business);
         $looseOnHand = $stock->looseByProduct($business);
 
-        // The soonest date still on the shelf for each product, so short-dated
-        // goods can be pulled off it rather than sold by mistake.
-        $soonest = $expiry->soonestByProduct($business);
+        // What is in stock batch by batch, in the order it is sold: the till
+        // shows which batch a line comes out of, and takes the next when one
+        // runs out. The server works it out again when the bill is saved.
+        $day = ($editing?->business_date ?? $business->today())->toDateString();
+        $inStock = $expiry->batchesInStock($business, null, $editing)
+            ->map(fn (array $batches) => $allocator->order($batches, $day));
+        $held = $inStock->map(fn (array $batches) => array_map(fn (array $b) => [
+                'key' => $b['key'],
+                'no' => $b['batch_no'],
+                'exp' => $b['expires_on']?->format('M Y'),
+                'date' => $b['expires_on']?->toDateString(),
+                'state' => $expiry->stateFor($business, $b['expires_on']),
+                'pieces' => $b['pieces'],
+            ], $batches));
+        $taken = $editing ? $batches->takenBy($editing) : [];
+        $priceKeys = $editing ? $billLines->priceKeys($business, $editing) : [];
+        $catalogue = collect();
 
         $products = CompanyProduct::forBusiness($business)
             ->where(fn ($q) => $q->where('is_active', true)->orWhereIn('id', $own->keys()))
             ->with('company:id,name')
             ->orderBy('brand_name')
             ->get()
+            ->each(fn (CompanyProduct $p) => $catalogue->put($p->id, $p))
             ->map(fn (CompanyProduct $p) => [
+                // The row's own name on the till; the product it is of.
                 'id' => $p->id,
+                'product_id' => $p->id,
+                'price_key' => '',
+                'split' => false,
                 'name' => $p->label(),
                 // The list shows the name and, beside it, the type in a chip
                 // of its own. 'name' keeps the type in it: that is what goes
@@ -100,9 +129,10 @@ class PosController extends Controller
                 'per' => max(1, (int) $p->units_per_pack),
                 'pack' => trim((string) $p->pack_size),
                 'loose_stock' => (int) ($looseOnHand[$p->id] ?? 0),
-                'expires_on' => ($e = $soonest[$p->id] ?? null) ? $e['expires_on']->toDateString() : null,
-                'expires_label' => $e ? $e['expires_on']->format('M Y') : null,
-                'expiry_state' => $expiry->stateFor($business, $e['expires_on'] ?? null),
+                'batches' => $held[$p->id] ?? [],
+                // The row is marked by the soonest date still on the shelf.
+                'expires_label' => ($e = collect($held[$p->id] ?? [])->whereNotNull('date')->sortBy('date')->first())['exp'] ?? null,
+                'expiry_state' => $e['state'] ?? null,
             ])
             ->map(function (array $p) use ($own) {
                 if ($back = (int) ($own[$p['id']] ?? 0)) {
@@ -112,6 +142,40 @@ class PosController extends Controller
                 }
 
                 return $p;
+            })
+            /*
+             * One product whose batches sell at different prices is a row for
+             * each price, with the stock that sells at it: what is picked up
+             * from the shelf is then what is picked on the till.
+             */
+            ->flatMap(function (array $p) use ($business, $prices, $catalogue, $inStock) {
+                $groups = $prices->groups($business, $catalogue[$p['id']], $inStock[$p['id']] ?? []);
+
+                if ($groups->isEmpty()) {
+                    return [$p];
+                }
+
+                return $groups->values()->map(function (array $g, int $i) use ($p, $groups) {
+                    $keys = array_column($g['batches'], 'key');
+                    $batches = array_values(array_filter($p['batches'], fn ($b) => in_array($b['key'], $keys, true)));
+                    $soonest = collect($batches)->whereNotNull('date')->sortBy('date')->first();
+
+                    return [
+                        'id' => $i === 0 ? $p['id'] : $p['id'].':'.$g['key'],
+                        'price_key' => $g['key'],
+                        'split' => $groups->count() > 1,
+                        'price' => (float) ($g['price']?->toDecimal() ?? 0),
+                        'trade' => (float) ($g['trade']?->toDecimal() ?? 0),
+                        'mrp' => (float) ($g['mrp']?->toDecimal() ?? 0),
+                        'cost' => (float) ($g['cost']?->toDecimal() ?? 0),
+                        'batches' => $batches,
+                        'expires_label' => $soonest['exp'] ?? null,
+                        'expiry_state' => $soonest['state'] ?? null,
+                    ] + ($groups->count() > 1 ? [
+                        'stock' => intdiv($g['pieces'], $p['per']),
+                        'loose_stock' => $g['pieces'] % $p['per'],
+                    ] : []) + $p;
+                })->all();
             })
             ->values();
 
@@ -148,14 +212,20 @@ class PosController extends Controller
             // The bill as it stands, for the till to start from.
             'editingLines' => $editing?->lines->map(fn ($l) => [
                 'id' => $l->company_product_id,
+                'price_key' => $priceKeys[$l->id] ?? null,
                 'qty' => (int) $l->quantity,
                 'loose' => (int) $l->loose_quantity,
                 'price' => (float) $l->unit_price->toDecimal(),
+                // What it went out of, which it keeps where it still can.
+                'was' => (object) ($taken[$l->company_product_id] ?? []),
             ])->values() ?? collect(),
             'customers' => $customers,
             // Ways of paying other than cash that this business has switched on.
             'methods' => BusinessPaymentMethod::forBusiness($business)->active()->with('method')->get(),
             'saved' => $this->justSaved($business, $balances),
+            // Rung up earlier and not saved. A correction starts from its bill.
+            'unfinished' => $editing ? null : app(UnfinishedBills::class)->of($business, $request->user()),
+            'justSold' => (bool) session('saved_bill.id'),
             'format' => $business->receiptFormat(),
             // Shown on the screen before the sale is saved, so the counter and
             // the customer are looking at the same bill number.
@@ -176,10 +246,12 @@ class PosController extends Controller
             // and what the counter reaches for when a customer comes back.
             'soldToday' => $soldToday = PosBill::forBusiness($business)
                 ->whereDate('business_date', $business->today()->toDateString())
-                ->with('creator')
+                ->with(['creator', 'returns'])
                 ->withCount('lines')
                 ->orderByDesc('id')
                 ->get(),
+            // What those bills came to, and how much of it is in hand.
+            'takings' => app(Outstanding::class)->takings($soldToday),
             'statementFor' => $this->statementsFor($request, $business, $soldToday),
             // What is still to come in on each of today's unpaid bills, after
             // anything already brought back or returned — so the history can
@@ -204,7 +276,7 @@ class PosController extends Controller
             return [];
         }
 
-        $unpaid->load('returns');
+        $unpaid->loadMissing('returns');
 
         $outstanding = app(Outstanding::class);
         $collected = $outstanding->collectedByBill($business);
@@ -251,27 +323,34 @@ class PosController extends Controller
             ->all();
     }
 
-    public function store(StorePosSaleRequest $request, Business $business, RecordPosSale $action): RedirectResponse
+    public function store(StorePosSaleRequest $request, Business $business, RecordPosSale $action, UnfinishedBills $unfinished): RedirectResponse
     {
         try {
-            $bill = $action->handle(
-                $business,
-                $request->input('items'),
-                Money::of($request->string('received')->toString() ?: '0'),
-                $request->input('customer_name'),
-                $request->input('note'),
-                $request->user(),
-                discount: Money::of($request->string('discount')->toString() ?: '0'),
-                shownAs: [
-                    'net' => $business->offersNetBill() && $request->boolean('net'),
-                    'print' => $request->boolean('preview'),
-                    'balance' => $request->boolean('balance'),
-                ],
-                via: $request->filled('via')
-                    ? BusinessPaymentMethod::forBusiness($business)->active()->find($request->integer('via'))
-                    : null,
-                booker: $request->input('booker'),
-            );
+            $bill = DB::transaction(function () use ($business, $request, $action, $unfinished) {
+                $bill = $action->handle(
+                    $business,
+                    $request->input('items'),
+                    Money::of($request->string('received')->toString() ?: '0'),
+                    $request->input('customer_name'),
+                    $request->input('note'),
+                    $request->user(),
+                    discount: Money::of($request->string('discount')->toString() ?: '0'),
+                    shownAs: [
+                        'net' => $business->offersNetBill() && $request->boolean('net'),
+                        'print' => $request->boolean('preview'),
+                        'balance' => $request->boolean('balance'),
+                    ],
+                    via: $request->filled('via')
+                        ? BusinessPaymentMethod::forBusiness($business)->active()->find($request->integer('via'))
+                        : null,
+                    booker: $request->input('booker'),
+                );
+
+                // Sold and no longer unsaved: both or neither.
+                $unfinished->remove($business, $request->user());
+
+                return $bill;
+            });
         } catch (LedgerException $e) {
             throw ValidationException::withMessages(['items' => $e->getMessage()]);
         }

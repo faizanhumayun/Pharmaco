@@ -56,10 +56,11 @@ it('hides the overall position from an operator', function () {
 
     $response = $this->actingAs($operator)->get(route('businesses.show', $business));
 
-    // An operator does not need the business's financial standing to enter a day.
+    // An operator does not need the business's standing, or what it earned, to enter a day.
     $response->assertOk()
         ->assertDontSee('Net position')
-        ->assertSee('Gross profit');
+        ->assertSee('Sales today')
+        ->assertDontSee('Gross profit');
 });
 
 it('shows the setup placeholder before an opening balance exists', function () {

@@ -189,6 +189,7 @@ class BusinessImportController extends Controller
             'business' => $business,
             'import' => $import,
             'plan' => $plan,
+            'choices' => $planner->companyChoices($plan),
         ]);
     }
 
@@ -217,13 +218,24 @@ class BusinessImportController extends Controller
         ];
 
         if (! in_array(true, $take, true)) {
-            return back()->withErrors(['status' => 'Nothing was chosen to import.']);
+            return back()->withInput()->withErrors(['status' => 'Nothing was chosen to import.']);
+        }
+
+        // The companies unticked on the page, as one list: a file can name
+        // more of them than PHP accepts as separate fields.
+        $leftOut = json_decode((string) $request->input('left_out', '[]'), true);
+
+        if (! is_array($leftOut) || array_filter($leftOut, fn ($name) => ! is_string($name)) !== []) {
+            return back()->withErrors(['status' => 'The list of companies could not be read. Choose them again.']);
         }
 
         try {
             // Planned again from the file at this moment, so what is written
             // is what the business holds now, not what a page showed earlier.
-            $plan = $planner->build($business, $reader->read(Storage::disk(self::DISK)->path((string) $import->path)));
+            $plan = $planner->withoutCompanies(
+                $planner->build($business, $reader->read(Storage::disk(self::DISK)->path((string) $import->path))),
+                array_values($leftOut),
+            );
             $done = $action->handle($business, $plan, $take, $request->user(), $import->original_name);
 
             // A business not yet opened gets its opening balance draft filled
@@ -241,7 +253,7 @@ class BusinessImportController extends Controller
                 }
             }
         } catch (OldPosException|LedgerException $e) {
-            return back()->withErrors(['status' => $e->getMessage()]);
+            return back()->withInput()->withErrors(['status' => $e->getMessage()]);
         }
 
         Storage::disk(self::DISK)->delete((string) $import->path);
@@ -249,7 +261,7 @@ class BusinessImportController extends Controller
         $import->forceFill([
             'status' => BusinessImport::IMPORTED,
             'path' => null,
-            'options' => $take,
+            'options' => $take + ['companies_left_out' => array_values($leftOut)],
             'result' => $done,
             'imported_by' => $request->user()->id,
             'imported_at' => now(),

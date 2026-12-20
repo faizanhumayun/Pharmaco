@@ -95,20 +95,34 @@
                         },
                     }"
                     x-on:click="reveal()"
-                    :title="shown ? 'Hide today\'s sales total' : 'Show today\'s sales total'">
-                <span class="{{ $label }} block text-slate-400">Sold today · {{ $soldToday->count() }} {{ Str::plural('bill', $soldToday->count()) }}</span>
-                {{-- The mask is about the width of the figure, so the header
-                     does not jump about as it is shown and hidden. --}}
-                <span x-show="! shown" class="block font-mono text-xl font-semibold leading-tight tracking-widest text-slate-500">Rs. ••••••</span>
-                <span x-show="shown" x-cloak class="block font-mono text-xl font-semibold leading-tight tabular-nums">Rs. {{ $rs(\App\Support\Money::sum($soldToday->pluck('total'))) }}</span>
+                    :title="shown ? 'Hide today\'s sales and money received' : 'Show today\'s sales and money received'">
+                {{-- What was sold, and how much of it has been paid: some goes
+                     on credit, so the two are rarely the same. --}}
+                <span class="flex items-start gap-6">
+                    @foreach ([
+                        ['Sold today · '.$soldToday->count().' '.Str::plural('bill', $soldToday->count()), $takings['sold'], 'text-white'],
+                        ['Received', $takings['received'], 'text-emerald-400'],
+                    ] as [$what, $figure, $tone])
+                        <span class="block">
+                            <span class="{{ $label }} block text-slate-400">{{ $what }}</span>
+                            {{-- The mask is about the width of the figure, so the header
+                                 does not jump about as it is shown and hidden. --}}
+                            <span x-show="! shown" class="block font-mono text-xl font-semibold leading-tight tracking-widest text-slate-500">Rs. ••••••</span>
+                            <span x-show="shown" x-cloak class="block font-mono text-xl font-semibold leading-tight tabular-nums {{ $tone }}">Rs. {{ $rs($figure) }}</span>
+                        </span>
+                    @endforeach
+                </span>
             </button>
 
+            {{-- Always a line of its own: left to wrap, it jumped between one
+                 line and two as the browser was zoomed. --}}
+            <div class="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2">
             {{-- What happens after a sale. All off by default: a till that
                  stops to show something after every bill slows the queue. --}}
             <div class="flex items-center gap-2">
                 <button type="button" x-on:click="wantPrint = ! wantPrint"
                         :class="wantPrint ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-slate-200'"
-                        class="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold"
+                        class="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-semibold"
                         title="After saving, show the bill ready to print">
                     <span class="inline-block h-2 w-2 rounded-full" :class="wantPrint ? 'bg-white' : 'bg-slate-600'"></span>
                     Print
@@ -118,7 +132,7 @@
                 @if ($business->offersNetBill())
                 <button type="button" x-on:click="wantNet = ! wantNet"
                         :class="wantNet ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-slate-200'"
-                        class="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold"
+                        class="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-semibold"
                         title="Show the bill before the {{ \App\Enums\ReceiptFormat::TRADE_DISCOUNT_PERCENT }}% trade discount. The amount payable is the same.">
                     <span class="inline-block h-2 w-2 rounded-full" :class="wantNet ? 'bg-white' : 'bg-slate-600'"></span>
                     Net {{ \App\Enums\ReceiptFormat::TRADE_DISCOUNT_PERCENT }}%
@@ -126,7 +140,7 @@
                 @endif
                 <button type="button" x-on:click="wantBalance = ! wantBalance"
                         :class="wantBalance ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-slate-200'"
-                        class="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold"
+                        class="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-semibold"
                         title="After saving, show the customer's account">
                     <span class="inline-block h-2 w-2 rounded-full" :class="wantBalance ? 'bg-white' : 'bg-slate-600'"></span>
                     Balance
@@ -140,16 +154,16 @@
                     <a href="{{ route('businesses.stock.expiring', $business) }}" target="_blank" rel="noopener"
                        x-show="nearExpiry > 0" x-cloak
                        title="View stock near expiry. Opens in a new tab."
-                       class="rounded-lg border border-amber-500/60 px-4 py-1.5 hover:border-amber-400 hover:bg-amber-500/10">
-                        <p class="{{ $label }} text-amber-400">Near expiry</p>
-                        <p class="font-mono text-base font-semibold leading-tight tabular-nums text-amber-300"
-                           x-text="nearExpiry + ' of ' + products.length"></p>
+                       class="flex items-center gap-2 rounded-lg border border-amber-500/60 px-3 py-1.5 hover:border-amber-400 hover:bg-amber-500/10">
+                        <p class="text-sm font-semibold text-amber-400">Near expiry</p>
+                        <p class="font-mono text-sm font-semibold tabular-nums text-amber-300"
+                           x-text="nearExpiry + ' of {{ $products->unique('product_id')->count() }}'"></p>
                     </a>
                 @endif
 
                 {{-- Today's bills, for when a customer comes back with one. --}}
                 <button type="button" x-on:click="bills = true"
-                        class="flex items-center gap-2 rounded-lg border border-slate-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800">
+                        class="flex items-center gap-2 rounded-lg border border-slate-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-slate-800">
                     Bill history
                     <span class="rounded bg-slate-700 px-1.5 py-0.5 font-mono text-xs">{{ $soldToday->count() }}</span>
                 </button>
@@ -160,10 +174,11 @@
                 {{-- Which computer this is; every bill rung up here says so. --}}
                 @include('partials.device-chip', ['dark' => true])
 
-                <a href="{{ route('businesses.show', $business) }}"
-                   class="rounded-lg border border-slate-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800">
+                <a href="{{ route('businesses.show', $business) }}" x-on:click="exit($event)"
+                   class="rounded-lg border border-slate-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-slate-800">
                     Exit POS
                 </a>
+            </div>
             </div>
         </header>
 
@@ -224,6 +239,18 @@
             </div>
         @endif
 
+        {{-- An unsaved bill, back on the till. --}}
+        <div x-show="broughtBack && cart.length > 0" x-cloak role="status"
+             class="flex shrink-0 flex-wrap items-center justify-center gap-x-4 gap-y-1 border-b px-4 py-2 text-sm font-medium sm:px-6"
+             :class="mayBeSaved ? 'border-red-700 bg-red-600 text-white' : 'border-emerald-300 bg-emerald-50 text-emerald-900'">
+            <span x-text="broughtBack + (mayBeSaved ? ' It was being saved when the window closed. Check Bill history before saving it again.' : '')"></span>
+            <button type="button" x-on:click="broughtBack = ''; mayBeSaved = false; focusSearch()"
+                    class="rounded-md border border-current px-2.5 py-1 text-xs font-semibold">Continue this bill</button>
+            <button type="button" x-data="{ sure: false }" x-on:click="sure ? (sure = false, clear()) : sure = true" x-on:click.outside="sure = false"
+                    class="rounded-md bg-white px-2.5 py-1 text-xs font-semibold text-red-700 ring-1 ring-red-200 hover:bg-red-50"
+                    x-text="sure ? 'Yes, clear bill' : 'Clear bill'">Clear bill</button>
+        </div>
+
         {{-- "Bill saved", or why it was refused, as a toast. --}}
         <x-flash any />
 
@@ -238,9 +265,11 @@
             @endif
             <template x-for="(line, i) in cart" :key="line.id">
                 <span>
-                    <input type="hidden" :name="`items[${i}][product_id]`" :value="line.id">
+                    <input type="hidden" :name="`items[${i}][product_id]`" :value="line.product_id">
+                    <input type="hidden" :name="`items[${i}][price_key]`" :value="line.price_key || ''">
                     <input type="hidden" :name="`items[${i}][quantity]`" :value="line.qty">
                     <input type="hidden" :name="`items[${i}][loose]`" :value="line.loose || 0">
+                    <input type="hidden" :name="`items[${i}][batch]`" :value="line.batch || ''">
                     <input type="hidden" :name="`items[${i}][unit_price]`" :value="Number(line.price).toFixed(2)">
                 </span>
             </template>
@@ -267,7 +296,8 @@
         @php($cols = $business->sellsAtMrp()
             ? 'grid-cols-[minmax(9rem,1fr)_10rem_6rem_7rem_7rem_2rem]'
             : 'grid-cols-[minmax(9rem,1fr)_10rem_6rem_7rem_7rem_2rem]')
-        <div class="till-panes grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,6.5fr)] sm:px-6">
+        {{-- The same two panes at every zoom and on every screen but a phone's. --}}
+        <div class="till-panes grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 md:grid-cols-[minmax(0,5fr)_minmax(0,6.5fr)] sm:px-6">
 
             {{-- The shelf. --}}
             <section class="flex min-h-0 flex-col overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
@@ -287,18 +317,13 @@
                     </div>
                     <p class="mt-3 flex items-center justify-between text-sm text-slate-600">
                         <span>
-                            <span x-text="shown.length"></span> of {{ $products->count() }} products
+                            <span x-text="shown.length"></span> of {{ $products->unique('product_id')->count() }} products
                             <span x-show="inStockOnly" x-cloak>· in stock</span>
                         </span>
                         <label class="flex items-center gap-2">
                             <input type="checkbox" x-model="inStockOnly" class="h-4 w-4 rounded border-slate-400 text-emerald-700 focus:ring-emerald-600">
                             In stock only
                         </label>
-                    </p>
-                    {{-- What the two ways of picking a product do. --}}
-                    <p class="till-hint mt-2 text-xs text-slate-500">
-                        <span class="font-semibold text-slate-700">+</span> adds one full pack.
-                        Click the product name to sell loose pieces, a different quantity or a different price.
                     </p>
                 </div>
 
@@ -323,6 +348,10 @@
                                           class="ml-1 inline-block rounded-md bg-slate-100 px-1.5 py-0.5 align-middle text-[11px] font-semibold uppercase tracking-wide text-slate-600 ring-1 ring-inset ring-slate-200"></span>
                                 </span>
                                 <span x-show="p.pack" class="block truncate text-xs text-slate-500" x-text="'Pack ' + p.pack"></span>
+                                {{-- The same product in stock at another price: a row for each. --}}
+                                <span x-show="p.split" x-cloak
+                                      class="mt-0.5 inline-block rounded bg-slate-900 px-1.5 py-0.5 text-[0.6875rem] font-semibold text-white"
+                                      x-text="priceTag(p)"></span>
                                 <template x-if="p.expiry_state">
                                     <span class="mt-0.5 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold"
                                           :class="p.expiry_state === 'expired' ? 'bg-red-600 text-white' : 'bg-amber-500 text-white'"
@@ -411,6 +440,10 @@
                     @endunless
                 </div>
 
+                {{-- The headings and the lines move sideways together when the
+                     window is too narrow for every column. --}}
+                <div class="flex min-h-0 flex-1 flex-col overflow-x-auto">
+                <div class="flex min-h-0 min-w-[47rem] flex-1 flex-col">
                 <div class="{{ $label }} {{ $cols }} grid shrink-0 items-center gap-3 border-y border-slate-200 bg-slate-50 px-4 py-2.5 text-slate-600">
                     <span>On this bill</span>
                     <span class="text-center">Qty</span>
@@ -432,11 +465,39 @@
                              added is the one you need to see. It is scrolled to
                              and held green for a moment, so a long bill never
                              swallows the thing you just scanned. --}}
-                        <div :data-line="line.id" :class="flash === line.id ? 'bg-emerald-50' : ''"
+                        <div :data-line="line.id" :class="flash === line.id ? 'bg-emerald-50' : lineTone(line)"
                              class="{{ $cols }} grid items-center gap-3 border-b border-slate-200 px-4 py-2.5 transition-colors duration-500">
                             <span class="min-w-0">
                                 <span class="block break-words text-base font-medium leading-snug text-slate-900" x-text="line.name"></span>
                                 <span class="block truncate text-xs text-slate-500" x-text="lineNote(line)"></span>
+                                {{-- Which batch it comes out of: worked out, and the
+                                     counter can choose another. When the batch
+                                     runs out the next one gives the rest. --}}
+                                <span x-show="line.batches?.length > 1" class="mt-1 block">
+                                    <select x-model="line.batch" x-effect="$el.value = line.batch || ''" aria-label="Batch to sell from"
+                                            class="max-w-full rounded border-slate-300 py-0.5 pl-2 pr-7 text-xs text-slate-700 focus:border-emerald-700 focus:ring-emerald-600">
+                                        <option value="">Batch: earliest expiry first</option>
+                                        <template x-for="b in line.batches" :key="b.key">
+                                            <option :value="b.key" :selected="line.batch === b.key"
+                                                    :data-aside="batchQty(b.pieces, line.per) + ' in stock'"
+                                                    :data-tag="b.state === 'expired' ? 'Expired' : (b.state === 'expiring' ? 'Near expiry' : null)"
+                                                    :data-tone="b.state === 'expired' ? 'bad' : null"
+                                                    x-text="batchText(b)"></option>
+                                        </template>
+                                    </select>
+                                </span>
+                                {{-- Each batch on its own, short-dated amber and expired
+                                     red: the colours the product list uses. --}}
+                                <template x-for="b in batchParts(line).filter(b => b.no || b.exp)" :key="b.key">
+                                    <span class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-slate-600">
+                                        <span x-text="(batchParts(line).length > 1 ? batchQty(b.taken, line.per) + ' from batch ' : 'Batch ') + (b.no || 'without a number')"></span>
+                                        <span x-show="! b.state" x-text="'· ' + (b.exp || 'no expiry')"></span>
+                                        <span x-show="b.state" class="rounded px-1.5 py-0.5 text-[11px] font-semibold"
+                                              :class="b.state === 'expired' ? 'bg-red-600 text-white' : 'bg-amber-500 text-white'"
+                                              x-text="(b.state === 'expired' ? 'EXPIRED ' : 'Expires ') + b.exp"></span>
+                                    </span>
+                                </template>
+                                <span x-show="expiredNote(line)" x-cloak class="block text-xs font-medium text-red-700" x-text="expiredNote(line)"></span>
                                 <span x-show="shortOnLine(line) > 0" x-cloak class="block text-xs font-medium text-red-700"
                                       x-text="'Only ' + stockLabel(line) + ' in stock. The bill cannot be saved.'"></span>
                                 <span x-show="belowCost(line.price, line.cost)" x-cloak class="block text-xs font-medium text-red-700"
@@ -512,14 +573,22 @@
                     </div>
                 </div>
 
+                </div>
+                </div>
+
                 {{-- The foot of the bill: how much is on it, and the discount. --}}
                 <div class="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-slate-200 px-4 py-3">
                     <p class="flex items-center gap-3 text-sm text-slate-600">
                         <span x-text="cart.length + (cart.length === 1 ? ' item' : ' items') + ' · ' + (looseMode
                             ? cart.reduce((n, l) => n + pieces(l), 0) + ' qty'
                             : cart.reduce((n, l) => n + Number(l.qty || 0), 0) + ' {{ $many }}')"></span>
-                        <button type="button" x-on:click="clear()" x-show="cart.length > 0" x-cloak
-                                class="text-sm font-medium text-slate-500 underline hover:text-red-700">Clear</button>
+                        {{-- Pressed twice: an accidental touch never empties a bill. --}}
+                        <button type="button" x-on:click="sureClear ? clear() : sureClear = true" x-on:click.outside="sureClear = false"
+                                x-show="cart.length > 0" x-cloak title="Remove everything from this bill"
+                                class="whitespace-nowrap rounded-lg border px-3 py-1.5 text-sm font-semibold"
+                                :class="sureClear ? 'border-red-600 bg-red-600 text-white hover:bg-red-700' : 'border-red-200 bg-white text-red-700 hover:bg-red-50'"
+                                x-text="sureClear ? 'Yes, clear bill' : 'Clear bill'">Clear bill</button>
+                        <span class="text-amber-700" x-show="keepFailed && cart.length > 0" x-cloak>Kept on this computer only</span>
                         <span class="font-medium text-red-700" x-show="underpriced.length > 0" x-cloak
                               x-text="underpriced.length + ' ' + (underpriced.length === 1 ? 'item is' : 'items are') + ' priced below cost'"></span>
                     </p>
@@ -564,7 +633,7 @@
             </label>
         @endif
 
-        <footer class="till-foot flex shrink-0 flex-wrap items-end justify-between gap-x-6 gap-y-3 border-t border-slate-300 bg-white px-4 py-5 sm:px-6">
+        <footer class="till-foot flex shrink-0 flex-wrap items-end justify-between gap-x-4 gap-y-3 lg:grid lg:grid-cols-[auto_minmax(0,1fr)_auto_auto] border-t border-slate-300 bg-white px-4 py-5 sm:px-6">
             {{-- The figure everything else is measured against, so it
                  stands on a block of its own. --}}
             <div class="rounded-xl bg-slate-900 px-5 py-3">
@@ -574,7 +643,7 @@
 
             {{-- What the customer hands over. The usual answers come first,
                  one press each; the box is for anything between. --}}
-            <div class="rounded-xl bg-emerald-700 px-4 py-3">
+            <div class="rounded-xl bg-emerald-700 px-4 py-3 lg:justify-self-center">
                 <p class="{{ $label }} text-white">Received</p>
                 <div class="mt-1 flex flex-wrap items-stretch gap-2">
                     {{-- How it was paid. Anything but cash goes to that account
@@ -623,7 +692,7 @@
                             title="No payment now. The full bill is added to the customer account.">On credit</button>
 
                     <input x-ref="received" x-model.number="received" type="text" inputmode="decimal" placeholder="0.00"
-                           class="block w-44 rounded-lg border-2 border-white bg-white py-2 text-right font-mono text-2xl font-semibold tabular-nums text-slate-900 focus:border-white focus:ring-2 focus:ring-white/60">
+                           class="block w-36 rounded-lg border-2 border-white bg-white py-2 text-right font-mono text-2xl font-semibold tabular-nums text-slate-900 focus:border-white focus:ring-2 focus:ring-white/60">
                 </div>
             </div>
 
@@ -638,7 +707,7 @@
             <div class="flex items-end gap-3">
                 <button type="button" x-on:click="save()"
                         :disabled="cart.length === 0 || saving || underpriced.length > 0 || overStock.length > 0 || {{ $dayClosed ? 'true' : 'false' }}"
-                        class="till-save flex items-center gap-3 rounded-xl bg-emerald-700 px-10 py-4 text-xl font-bold text-white shadow-sm hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-40">
+                        class="till-save flex items-center gap-3 whitespace-nowrap rounded-xl bg-emerald-700 px-10 py-4 text-xl font-bold text-white shadow-sm hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-40">
                     <span x-text="saving ? 'Saving…' : @js($editing ? 'Save changes' : 'Save bill')"></span>
                     <span class="rounded border border-white/60 px-1.5 py-0.5 font-mono text-xs font-semibold">F9</span>
                 </button>
@@ -803,7 +872,10 @@
                         <p class="text-sm text-slate-500">
                             {{ $today->format('l j F Y') }} ·
                             {{ $soldToday->count() }} {{ Str::plural('bill', $soldToday->count()) }} ·
-                            Rs. {{ $rs(\App\Support\Money::sum($soldToday->pluck('total'))) }}
+                            Sold Rs. {{ $rs($takings['sold']) }} ·
+                            <span class="font-medium text-emerald-700">Received Rs. {{ $rs($takings['received']) }}</span>
+                            @if ($takings['returned']->isPositive()) · Returned Rs. {{ $rs($takings['returned']) }} @endif
+                            @if ($takings['pending']->isPositive()) · <span class="font-medium text-amber-700">Pending Rs. {{ $rs($takings['pending']) }}</span> @endif
                         </p>
                     </div>
                     <button type="button" x-on:click="bills = false"
@@ -870,7 +942,7 @@
                                             {{-- First in the row: taking the pending money is
                                                  what the counter comes here for most. --}}
                                             @if ($pending)
-                                            @can('create', [\App\Models\DailyEntry::class, $business])
+                                            @can('collectAtPos', $business)
                                                 <form method="POST" action="{{ route('businesses.collections.store', $business) }}"
                                                       x-data="{ sure: false }" x-on:click.outside="sure = false" class="mr-1">
                                                     @csrf
@@ -955,6 +1027,7 @@
             <div class="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-xl">
                 <p class="text-sm text-slate-500">Add to the bill</p>
                 <p class="mt-0.5 break-words text-lg font-semibold text-slate-900" x-text="asking?.name"></p>
+                <p x-show="asking?.split" x-cloak class="text-sm font-semibold text-slate-900" x-text="asking ? priceTag(asking) : ''"></p>
                 <p class="text-sm text-slate-500">
                     <span :class="(asking?.stock > 0 || asking?.loose_stock > 0) ? '' : 'font-semibold text-red-600'">
                         <span x-show="asking?.pack" x-text="'Pack ' + asking?.pack + ' · '"></span><span x-text="asking ? stockLabel(asking) : ''"></span> in stock
@@ -965,21 +1038,21 @@
                      it cost us, what we sell it at, and what the pack says. A
                      blank one is a figure nobody has recorded yet, which is worth
                      seeing before the price is typed. --}}
-                <template x-if="asking?.expiry_state">
-                    <p class="mt-3 rounded-xl p-3 text-sm font-semibold"
-                       :class="asking.expiry_state === 'expired' ? 'bg-red-50 text-red-900 ring-1 ring-red-200' : 'bg-amber-50 text-amber-900 ring-1 ring-amber-200'"
-                       x-text="asking.expiry_state === 'expired'
-                           ? 'This stock expired in ' + asking.expires_label + '. Do not sell it. Remove it from the shelf.'
-                           : 'The oldest stock of this product expires ' + asking.expires_label + '. Move it to the near-expiry shelf.'"></p>
-                </template>
+                <p x-show="askWarning" x-cloak class="mt-3 rounded-xl p-3 text-sm font-semibold"
+                   :class="askWarning?.bad ? 'bg-red-50 text-red-900 ring-1 ring-red-200' : 'bg-amber-50 text-amber-900 ring-1 ring-amber-200'"
+                   x-text="askWarning?.text"></p>
 
                 {{-- A pharmacy sells at the MRP, so it has no trade price to show. --}}
-                <dl class="mt-3 grid {{ $business->sellsAtMrp() ? 'grid-cols-2' : 'grid-cols-3' }} gap-2 rounded-xl bg-slate-50 p-2 text-center">
-                    <div>
-                        <dt class="text-[11px] uppercase tracking-wide text-slate-400">Purchase</dt>
-                        <dd class="font-mono text-sm font-semibold tabular-nums text-slate-900"
-                            x-text="asking?.cost > 0 ? money(asking.cost) : '—'"></dd>
-                    </div>
+                {{-- What it cost is shown only to those who may see costs. --}}
+                @php($seesCost = auth()->user()->can('viewCosts', $business))
+                <dl class="mt-3 grid {{ [1 => 'grid-cols-1', 2 => 'grid-cols-2', 3 => 'grid-cols-3'][1 + (int) $seesCost + (int) ! $business->sellsAtMrp()] }} gap-2 rounded-xl bg-slate-50 p-2 text-center">
+                    @if ($seesCost)
+                        <div>
+                            <dt class="text-[11px] uppercase tracking-wide text-slate-400">Purchase</dt>
+                            <dd class="font-mono text-sm font-semibold tabular-nums text-slate-900"
+                                x-text="asking?.cost > 0 ? money(asking.cost) : '—'"></dd>
+                        </div>
+                    @endif
                     @unless ($business->sellsAtMrp())
                         <div>
                             <dt class="text-[11px] uppercase tracking-wide text-slate-400">Trade</dt>
@@ -1034,6 +1107,25 @@
                                 class="min-w-0 flex-1 rounded-lg py-2 text-base font-semibold tabular-nums disabled:opacity-50"
                                 x-text="n"></button>
                     </template>
+                </div>
+
+                {{-- Which batch it comes out of, and what each one gives. --}}
+                <div x-show="asking?.batches?.length" x-cloak class="mt-4">
+                    <label x-show="asking?.batches?.length > 1" class="block">
+                        <span class="text-xs uppercase tracking-wide text-slate-400">Batch</span>
+                        <select x-model="askBatch"
+                                class="mt-1 block w-full rounded-lg border-slate-300 py-2 text-sm focus:border-emerald-600 focus:ring-emerald-600">
+                            <option value="">Earliest expiry first</option>
+                            <template x-for="b in (asking?.batches ?? [])" :key="b.key">
+                                <option :value="b.key" :selected="askBatch === b.key"
+                                        :data-aside="batchQty(b.pieces, asking?.per) + ' in stock'"
+                                        :data-tag="b.state === 'expired' ? 'Expired' : (b.state === 'expiring' ? 'Near expiry' : null)"
+                                        :data-tone="b.state === 'expired' ? 'bad' : null"
+                                        x-text="batchText(b)"></option>
+                            </template>
+                        </select>
+                    </label>
+                    <p class="mt-1 text-sm text-slate-600" x-text="batchNote(askLine)"></p>
                 </div>
 
                 {{-- The price two ways, kept in step: what one piece sells for,
@@ -1240,7 +1332,7 @@
 
                     /** Products whose oldest stock is short-dated or already out. */
                     get nearExpiry() {
-                        return this.products.filter(p => p.expiry_state && p.stock > 0).length;
+                        return new Set(this.products.filter(p => p.batches.some(b => b.state)).map(p => p.product_id)).size;
                     },
                     wantPrint: @js((bool) $business->pos_print),
                     wantBalance: @js((bool) $business->pos_balance),
@@ -1255,6 +1347,7 @@
                     askEach: 0,
                     askRaised: false,
                     askLoose: 0,
+                    askBatch: '',
 
                     // Why a saved bill is being corrected; only asked while editing.
                     reason: '',
@@ -1340,6 +1433,7 @@
                             // saved a second time.
                             if (data.type === 'moved') {
                                 this.moved = true;
+                                this.finished = true;
                                 this.elsewhere = false;
                                 this.cart = [];
                                 window.close();
@@ -1349,8 +1443,209 @@
                         channel.postMessage({ type: 'opened', from: me, mode });
                     },
 
+                    /*
+                     * THE UNSAVED BILL
+                     *
+                     * What is on the till is kept as it is rung up, one bill
+                     * per person, until it is saved or cleared: in this
+                     * browser at once and in Pharmaco a moment later. Closing
+                     * the window, a refresh, a power cut or a save that is
+                     * refused brings it back. A correction of a saved bill is
+                     * not kept: the saved bill is still there to start from.
+                     */
+                    billKey: 'pharmaco-bill-' + @js($business->id) + '-' + @js(auth()->id()),
+                    keepUrl: @js(route('businesses.pos.unfinished.keep', $business)),
+                    keeps: @js($editing === null),
+                    bill: null,         // the bill as last kept
+                    kept: '',           // what it was made from
+                    unsent: false,
+                    keepFailed: false,
+                    queue: Promise.resolve(true),
+                    keepTimer: null,
+                    finished: false,    // leaving, or moved to another window
+                    broughtBack: '',
+                    mayBeSaved: false,
+                    sureClear: false,
+
+                    get onTill() {
+                        return JSON.stringify({
+                            customer: this.customer, customerPhone: this.customerPhone, booker: this.booker, via: this.via,
+                            discountPct: this.discountPct, received: this.received,
+                            lines: this.cart.map(l => ({
+                                id: l.id, product_id: l.product_id, price_key: l.price_key, qty: l.qty, loose: l.loose, batch: l.batch,
+                                // Only a price changed at the till is kept: any other
+                                // is whatever the product sells at when it comes back.
+                                price: Number(l.price) === Number(this.products.find(p => p.id === l.id)?.price) ? null : l.price,
+                            })),
+                        });
+                    },
+
+                    inBrowser(bill) {
+                        try {
+                            bill ? localStorage.setItem(this.billKey, JSON.stringify(bill)) : localStorage.removeItem(this.billKey);
+                        } catch (e) { /* A browser that keeps nothing: Pharmaco still does. */ }
+                    },
+
+                    keepBill() {
+                        if (! this.keeps || this.finished || this.saving || this.onTill === this.kept) return;
+
+                        this.kept = this.onTill;
+
+                        if (this.cart.length === 0) {
+                            if (! this.bill) return;
+
+                            this.bill = null;
+                            this.broughtBack = '';
+                            this.mayBeSaved = false;
+                        } else {
+                            this.bill = { ...JSON.parse(this.kept), at: Date.now() };
+                        }
+
+                        this.unsent = true;
+                        this.inBrowser({ ...(this.bill ?? { lines: [], at: Date.now() }), unsent: true });
+                        clearTimeout(this.keepTimer);
+                        this.keepTimer = setTimeout(() => this.sendBill(), 700);
+                    },
+
+                    /** Sends the bill as it now stands, or that there is none. True once it is in. */
+                    sendBill() {
+                        clearTimeout(this.keepTimer);
+
+                        return this.queue = this.queue.then(async () => {
+                            if (! this.unsent) return true;
+                            // Being saved as a sale: there is nothing to keep beside it.
+                            if (this.saving || this.finished) return false;
+
+                            const bill = this.bill;
+                            const answer = bill
+                                ? await window.sendKept('PUT', this.keepUrl, { payload: JSON.stringify(bill) })
+                                : await window.sendKept('DELETE', this.keepUrl);
+
+                            this.keepFailed = ! answer;
+
+                            if (! answer) {
+                                this.keepTimer = setTimeout(() => this.sendBill(), 10000);
+
+                                return false;
+                            }
+
+                            // Changed meanwhile: the newer one has its own turn.
+                            if (this.bill === bill) {
+                                this.unsent = false;
+                                if (! this.saving && ! this.finished) this.inBrowser(bill);
+                            }
+
+                            return ! this.unsent;
+                        });
+                    },
+
+                    /** The unsaved bill, back on the till with today's stock and prices. */
+                    bringBack() {
+                        let mine = null, theirs = @js($unfinished);
+                        try { mine = JSON.parse(localStorage.getItem(this.billKey)); } catch (e) { /* unreadable: what Pharmaco has is used */ }
+
+                        // It was being saved when this page was last left, and it was.
+                        if (mine?.sending && @js($justSold)) {
+                            this.inBrowser(null);
+                            mine = null;
+                        }
+
+                        const own = mine?.unsent && ! (theirs?.at > mine.at);
+                        const bill = own ? mine : theirs;
+
+                        // Saved or cleared elsewhere, or cleared here and not yet told.
+                        if (! bill?.lines?.length) {
+                            if (own) { this.unsent = true; this.sendBill(); } else if (mine) this.inBrowser(null);
+
+                            return;
+                        }
+
+                        let missing = 0;
+
+                        for (const l of bill.lines) {
+                            const p = this.products.find(p => p.id === l.id)
+                                ?? this.products.find(p => p.product_id === l.product_id && p.price_key === l.price_key)
+                                ?? this.products.find(p => p.product_id === l.product_id);
+
+                            if (! p) { missing++; continue; }
+
+                            const there = this.cart.find(c => c.id === p.id);
+
+                            // Two prices of one product that have since become one.
+                            if (there) { this.setPieces(there, this.pieces(there) + this.pieces({ ...l, per: p.per })); continue; }
+
+                            this.cart.push({
+                                id: p.id, product_id: p.product_id, price_key: p.price_key, split: p.split, name: p.name,
+                                qty: l.qty, loose: l.loose, per: p.per, price: l.price ?? p.price, stock: p.stock, loose_stock: p.loose_stock,
+                                cost: p.cost, mrp: p.mrp, batches: p.batches, batch: p.batches.some(b => b.key === l.batch) ? l.batch : '',
+                            });
+                        }
+
+                        this.customer = bill.customer ?? '';
+                        this.customerPhone = bill.customerPhone ?? '';
+                        this.owes = this.customers.find(c => c.name === this.customer)?.owes ?? 0;
+                        this.booker = bill.booker ?? this.booker;
+                        this.via = this.viaOptions.some(o => o.id === String(bill.via)) ? String(bill.via) : '';
+                        this.received = bill.received ?? '';
+                        this.discountPct = bill.discountPct ?? '';
+                        this.applyDiscount();
+
+                        const gone = missing > 0 ? ' ' + missing + (missing === 1 ? ' item is' : ' items are') + ' no longer sold and left out.' : '';
+
+                        // Refused a moment ago: the reason is already on the screen.
+                        if (! @js($errors->any()) || missing > 0) {
+                            this.broughtBack = 'Your unsaved bill from ' + new Date(bill.at).toLocaleString('en-GB', {
+                                timeZone: @js($business->timezone), day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true,
+                            }) + ' is back.' + gone;
+                        }
+
+                        // The window closed while it was being saved and Pharmaco has no
+                        // unsaved bill: it may be a sale already.
+                        this.mayBeSaved = !! (mine?.sending && ! theirs && ! @js($errors->any()));
+
+                        this.bill = { ...bill, unsent: undefined, sending: undefined };
+                        this.kept = missing > 0 ? '' : this.onTill;
+                        this.unsent = !! own;
+                        if (own) this.sendBill();
+                        if (missing > 0) this.keepBill();
+                    },
+
+                    /** The window's own X, or a refresh: asked only while the bill is not kept yet. */
+                    closing(event) {
+                        if (this.finished || this.saving || ! this.unsent || ! this.bill) return;
+
+                        this.sendBill();
+                        event.preventDefault();
+                        event.returnValue = '';
+                    },
+
+                    /**
+                     * Exit waits the moment it takes to keep the bill, then
+                     * goes back to the workspace window that is already open.
+                     */
+                    async exit(event) {
+                        if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+
+                        const to = event.currentTarget.href;
+                        event.preventDefault();
+
+                        // Not reached: this browser has it, and sends it next time.
+                        if (this.unsent) await this.sendBill();
+                        this.finished = true;
+                        await window.backToWorkspace(to, @js($business->id));
+                    },
+
                     init() {
                         this.oneTab();
+
+                        if (this.keeps) {
+                            this.bringBack();
+                            this.$watch('onTill', () => this.keepBill());
+                            window.addEventListener('beforeunload', event => this.closing(event));
+                            window.addEventListener('pagehide', () => this.sendBill());
+                            // Come back to with the browser's Back button: started afresh.
+                            window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
+                        }
 
                         // A percentage follows the bill: as lines are added
                         // or changed, the discount in rupees is worked out again.
@@ -1360,8 +1655,9 @@
                         @if ($editing)
                             // The saved bill, back on the till as it stands.
                             this.cart = @json($editingLines).map(l => {
-                                const p = this.products.find(p => p.id === l.id);
-                                return p ? { id: p.id, name: p.name, qty: l.qty, loose: l.loose, per: p.per, price: l.price, stock: p.stock, loose_stock: p.loose_stock, cost: p.cost, mrp: p.mrp } : null;
+                                const p = this.products.find(p => p.product_id === l.id && p.price_key === l.price_key)
+                                    ?? this.products.find(p => p.product_id === l.id);
+                                return p ? { id: p.id, product_id: p.product_id, price_key: p.price_key, split: p.split, name: p.name, qty: l.qty, loose: l.loose, per: p.per, price: l.price, stock: p.stock, loose_stock: p.loose_stock, cost: p.cost, mrp: p.mrp, batches: p.batches, batch: '', was: l.was } : null;
                             }).filter(Boolean);
                             this.discount = @json((float) $editing->discount->toDecimal()) || '';
                             // The bill kept its discount in rupees; shown here as
@@ -1438,10 +1734,14 @@
                     onBill(id) {
                         return this.cart.some(l => l.id === id);
                     },
+                    /** Which of a product's prices this is: the MRP printed on those packs. */
+                    priceTag(p) {
+                        return p.mrp > 0 ? 'MRP ' + this.money(p.mrp) : 'No MRP';
+                    },
                     /** Under a bill line's name: its pack, and what the quantity comes to. */
                     lineNote(l) {
                         const pack = this.products.find(p => p.id === l.id)?.pack;
-                        const parts = [pack ? 'Pack ' + pack : ''];
+                        const parts = [pack ? 'Pack ' + pack : '', l.split ? this.priceTag(l) : ''];
                         if (this.looseMode && Number(l.per) > 1) {
                             parts.push(this.splitLabel(l), 'Rs. ' + this.money(this.piece(l.price, l.per)) + ' each');
                         }
@@ -1488,6 +1788,109 @@
                     stockLabel(p) {
                         const loose = Number(p.loose_stock) || 0;
                         return (Number(p.stock) || 0) + ' {{ $many }}' + (loose > 0 ? ' + ' + loose + ' loose' : '');
+                    },
+                    /** "25J409 · Jul 2026", or what is known of it. */
+                    batchText(b) {
+                        if (! b.no && ! b.exp) return 'Batch not recorded';
+                        return [b.no || 'No batch number', b.exp || 'no expiry'].join(' · ');
+                    },
+                    /** Pieces of a batch, said as packs and what is loose. */
+                    batchQty(n, per) {
+                        per = Number(per) || 1;
+                        const packs = Math.floor(n / per), loose = n % per;
+                        return loose === 0 ? String(packs) : (packs > 0 ? packs + ' + ' : '') + loose + ' loose';
+                    },
+                    /**
+                     * Which batches a line comes out of, in pieces: the one
+                     * chosen first, or what the bill took before it was
+                     * corrected, then by expiry. Whole packs before loose, so
+                     * a pack is not made up of two batches while one is full.
+                     * The same rules as App\Domain\Stock\BatchAllocator, which
+                     * decides when the bill is saved; keep the two in step.
+                     */
+                    batchParts(l) {
+                        const batches = l?.batches ?? [];
+                        const per = Number(l?.per) || 1;
+                        const left = new Map(batches.map(b => [b.key, b.pieces]));
+                        const taken = new Map();
+                        const take = (key, n) => {
+                            if (n <= 0) return;
+                            left.set(key, left.get(key) - n);
+                            taken.set(key, (taken.get(key) ?? 0) + n);
+                        };
+                        let packs = Math.floor(Number(l?.qty) || 0), loose = Math.floor(Number(l?.loose) || 0);
+
+                        if (l?.batch && left.has(l.batch)) {
+                            const all = packs * per + loose, n = Math.min(all, left.get(l.batch));
+                            take(l.batch, n);
+                            packs = Math.floor((all - n) / per);
+                            loose = (all - n) % per;
+                        }
+
+                        for (const [key, most] of Object.entries(l?.batch ? {} : (l?.was ?? {}))) {
+                            if (! left.has(key)) continue;
+                            let n = Math.min(packs, Math.floor(Math.min(most, left.get(key)) / per));
+                            take(key, n * per);
+                            packs -= n;
+                            n = Math.max(0, Math.min(loose, most - n * per, left.get(key)));
+                            take(key, n);
+                            loose -= n;
+                        }
+
+                        for (const key of left.keys()) {
+                            const n = Math.min(packs, Math.floor(left.get(key) / per));
+                            take(key, n * per);
+                            packs -= n;
+                        }
+
+                        let rest = packs * per + loose;
+                        for (const key of left.keys()) {
+                            const n = Math.min(rest, left.get(key));
+                            take(key, n);
+                            rest -= n;
+                        }
+
+                        return batches.filter(b => taken.get(b.key) > 0).map(b => ({ ...b, taken: taken.get(b.key) }));
+                    },
+                    /** Under a line: its batch, or how much comes from each. */
+                    batchNote(l) {
+                        const parts = this.batchParts(l);
+                        if (parts.length === 0) return '';
+                        if (parts.length === 1) return parts[0].no || parts[0].exp ? 'From batch ' + this.batchText(parts[0]) : '';
+                        return parts.map(b => this.batchQty(b.taken, l.per) + ' from ' + this.batchText(b)).join(', ');
+                    },
+                    /** A bill line's colour: that of the worst batch it comes out of. */
+                    lineTone(l) {
+                        const states = this.batchParts(l).map(b => b.state);
+                        return states.includes('expired') ? 'bg-red-50' : (states.includes('expiring') ? 'bg-amber-50' : '');
+                    },
+                    expiredNote(l) {
+                        const out = this.batchParts(l).filter(b => b.state === 'expired');
+                        return out.length ? 'Expired: ' + out.map(b => this.batchText(b)).join(', ') + '. Do not sell it.' : '';
+                    },
+                    /** The product being asked about, with what is already on the bill. */
+                    get askLine() {
+                        const p = this.asking;
+                        if (! p) return null;
+                        const line = this.cart.find(l => l.id === p.id);
+                        const all = (line ? this.pieces(line) : 0) + this.pieces(this.askSplit);
+                        return { ...this.split(all, p.per), batches: p.batches, batch: this.askBatch, was: line?.was };
+                    },
+                    /** What to say about expiry before it goes on the bill. */
+                    get askWarning() {
+                        const line = this.askLine;
+                        if (! line) return null;
+                        const expired = this.expiredNote(line);
+                        if (expired) return { bad: true, text: expired + ' Remove it from the shelf.' };
+
+                        const left = this.asking.batches.filter(b => b.state === 'expired');
+                        if (left.length) {
+                            return { bad: false, text: 'An expired batch is still in stock: ' + left.map(b => this.batchText(b)).join(', ')
+                                + '. It is not used for this sale. Check the pack before you hand it over.' };
+                        }
+
+                        const soon = this.batchParts(line).find(b => b.state === 'expiring');
+                        return soon ? { bad: false, text: 'This batch expires soon: ' + this.batchText(soon) + '.' } : null;
                     },
                     /** How many pieces past the stock a line on the bill is. */
                     shortOnLine(l) {
@@ -1648,7 +2051,7 @@
                             this.setPieces(line, this.pieces(line) + step);
                         } else {
                             const first = this.split(step, per);
-                            this.cart.push({ id: p.id, name: p.name, qty: first.qty, loose: first.loose, per: p.per, price: p.price, stock: p.stock, loose_stock: p.loose_stock, cost: p.cost, mrp: p.mrp });
+                            this.cart.push({ id: p.id, product_id: p.product_id, price_key: p.price_key, split: p.split, name: p.name, qty: first.qty, loose: first.loose, per: p.per, price: p.price, stock: p.stock, loose_stock: p.loose_stock, cost: p.cost, mrp: p.mrp, batches: p.batches, batch: '' });
                         }
 
                         this.showOnBill(p.id);
@@ -1660,6 +2063,7 @@
                         this.asking = p;
                         this.askQty = 1;
                         this.askLoose = 0;
+                        this.askBatch = this.cart.find(l => l.id === p.id)?.batch ?? '';
                         this.askPrice = p.price;
                         this.askEach = this.piece(p.price, p.per);
                         this.askRaised = false;
@@ -1696,8 +2100,9 @@
                         if (line) {
                             this.setPieces(line, this.pieces(line) + qty * (Number(p.per) || 1) + loose);
                             line.price = price;
+                            line.batch = this.askBatch;
                         } else {
-                            this.cart.push({ id: p.id, name: p.name, qty, loose, per: p.per, price, stock: p.stock, loose_stock: p.loose_stock, cost: p.cost, mrp: p.mrp });
+                            this.cart.push({ id: p.id, product_id: p.product_id, price_key: p.price_key, split: p.split, name: p.name, qty, loose, per: p.per, price, stock: p.stock, loose_stock: p.loose_stock, cost: p.cost, mrp: p.mrp, batches: p.batches, batch: this.askBatch });
                         }
 
                         this.asking = null;
@@ -1711,9 +2116,10 @@
                         this.cart = [];
                         this.discount = this.discountPct = this.received = this.customer = this.customerPhone = this.via = '';
                         this.owes = 0;
+                        this.sureClear = false;
                         this.focusSearch();
                     },
-                    save() {
+                    async save() {
                         if (this.cart.length === 0 || this.saving) return;
                         if (this.underpriced.length > 0 || this.overStock.length > 0) return;
                         @unless ($walkIns)
@@ -1734,6 +2140,13 @@
                             }
                         @endif
                         this.saving = true;
+                        // Marked as on its way, and a copy still being sent is waited
+                        // for: after the sale it would come back as unsaved.
+                        if (this.keeps) {
+                            clearTimeout(this.keepTimer);
+                            this.inBrowser({ ...JSON.parse(this.onTill), at: Date.now(), unsent: true, sending: true });
+                            await this.queue;
+                        }
                         // Hidden inputs are bound to the bill; let them settle first.
                         this.$nextTick(() => this.$refs.form.submit());
                     },

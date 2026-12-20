@@ -1,3 +1,4 @@
+@php($seesCost = auth()->user()->can('viewCosts', $business))
 <x-workspace-layout :business="$business">
     <x-slot name="header">
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -30,6 +31,16 @@
             </div>
         @endif
 
+        @if ($openingToReview > 0)
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                <span>
+                    <strong>{{ $openingToReview }} {{ Str::plural('delivery', $openingToReview) }} from before your first sale {{ $openingToReview === 1 ? 'is' : 'are' }} counted as bought by the shop.</strong>
+                    If you already had this stock, it is your investment, not a cost to the shop.
+                </span>
+                <a href="{{ route('businesses.opening-stock', $business) }}" class="ml-auto font-semibold underline">Check these deliveries</a>
+            </div>
+        @endif
+
         {{-- The six things worth knowing, side by side: one row, one glance.
              Each is a headline figure with what it is made of beneath, and the
              whole card is the way through to acting on it. --}}
@@ -49,6 +60,10 @@
                             </div>
                         @endforeach
                     </dl>
+                    <p class="mt-1 flex justify-between gap-2 border-t border-gray-100 pt-1 text-xs" title="What the owner has put into the business">
+                        <span class="text-gray-400">Owner's investment</span>
+                        <span class="font-mono tabular-nums text-gray-700">{{ $investment->format() }}</span>
+                    </p>
                     {{-- Stock is the one headline figure that is an estimate, and
                          saying so beside it is the whole reason it is marked. --}}
                     <p class="mt-2 text-[11px] leading-snug text-gray-400">{{ $confidence['detail'] }}</p>
@@ -60,7 +75,12 @@
                 <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Sales today</p>
                 <p class="mt-1 font-mono text-2xl font-bold tabular-nums text-gray-900">{{ $today['sales']->format() }}</p>
                 <dl class="mt-3 space-y-1 border-t border-gray-100 pt-2 text-xs">
-                    @foreach (['Gross profit' => $today['grossProfit'], 'Expenses' => $today['expenses'], 'Net profit' => $today['netProfit'], 'Credit change' => $today['receivableDelta']] as $label => $figure)
+                    @foreach (array_filter([
+                        'Gross profit' => $showPosition ? $today['grossProfit'] : null,
+                        'Expenses' => $today['expenses'],
+                        'Net profit' => $showPosition ? $today['netProfit'] : null,
+                        'Credit change' => $today['receivableDelta'],
+                    ]) as $label => $figure)
                         <div class="flex justify-between gap-2">
                             <dt class="text-gray-400">{{ $label }}</dt>
                             <dd class="font-mono tabular-nums {{ $figure->isNegative() ? 'text-red-700' : 'text-gray-700' }}">{{ $figure->format() }}</dd>
@@ -73,8 +93,9 @@
                  sitting on unpaid bills: older credit was carried in before any
                  bill existed. Both are shown, side by side, rather than one
                  being made to stand for the other. --}}
-            <a href="{{ route('businesses.pharmacies.index', $business) }}"
-               class="flex flex-col rounded-lg bg-white p-4 shadow-sm ring-1 ring-gray-200 transition hover:ring-emerald-300">
+            {{-- The figure is everyone's here; the page behind it is not. --}}
+            <a @can('configure', $business) href="{{ route('businesses.pharmacies.index', $business) }}" @endcan
+               @class(['flex flex-col rounded-lg bg-white p-4 shadow-sm ring-1 ring-gray-200', 'transition hover:ring-emerald-300' => auth()->user()->can('configure', $business)])>
                 <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Market credit</p>
                 <p class="mt-1 font-mono text-2xl font-bold tabular-nums {{ $receivables->isPositive() ? 'text-amber-800' : 'text-gray-900' }}">
                     {{ $receivables->format() }}
@@ -122,7 +143,7 @@
                class="flex flex-col rounded-lg bg-white p-4 shadow-sm transition ring-1 {{ $watch['expired']['count'] > 0 ? 'ring-red-300 hover:ring-red-400' : 'ring-gray-200 hover:ring-emerald-300' }}">
                 <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Near expiry</p>
                 <p class="mt-1 font-mono text-2xl font-bold tabular-nums {{ $watch['expiring']['count'] > 0 ? 'text-amber-800' : 'text-gray-900' }}">
-                    {{ $watch['expiring']['value']->format() }}
+                    {{ $seesCost ? $watch['expiring']['value']->format() : $watch['expiring']['count'] }}
                 </p>
                 <dl class="mt-3 space-y-1 border-t border-gray-100 pt-2 text-xs">
                     <div class="flex justify-between gap-2">
@@ -132,7 +153,7 @@
                     <div class="flex justify-between gap-2">
                         <dt class="{{ $watch['expired']['count'] > 0 ? 'text-red-600' : 'text-gray-400' }}">Expired</dt>
                         <dd class="font-mono tabular-nums {{ $watch['expired']['count'] > 0 ? 'font-semibold text-red-800' : 'text-gray-700' }}">
-                            {{ $watch['expired']['value']->format() }}
+                            {{ $seesCost ? $watch['expired']['value']->format() : $watch['expired']['count'] }}
                         </dd>
                     </div>
                 </dl>
@@ -147,8 +168,9 @@
                  month. Every company holding stock is in exactly one line below,
                  so the lines add up to the total. --}}
             @php($round = $watch['audit'])
-            <a href="{{ route('businesses.company-audits.index', $business) }}"
-               class="flex flex-col rounded-lg bg-white p-4 shadow-sm ring-1 ring-gray-200 transition hover:ring-emerald-300">
+            {{-- The figure is everyone's here; the page behind it is not. --}}
+            <a @can('verifyStock', $business) href="{{ route('businesses.company-audits.index', $business) }}" @endcan
+               @class(['flex flex-col rounded-lg bg-white p-4 shadow-sm ring-1 ring-gray-200', 'transition hover:ring-emerald-300' => auth()->user()->can('verifyStock', $business)])>
                 <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Company audit</p>
                 <p class="mt-1 font-mono text-2xl font-bold tabular-nums text-gray-900">
                     {{ number_format($round['audited']) }}<span class="text-base font-normal text-gray-400">/{{ number_format($round['companies']) }}</span>
@@ -200,7 +222,7 @@
                         <span class="flex items-center gap-3">
                         <p class="font-mono text-xs font-semibold tabular-nums text-gray-900">{{ $sum($todayBills, 'total')->format() }}</p>
                         @can('sellAtPos', $business)
-                        <a href="{{ route('businesses.pos.index', $business) }}" target="_blank" title="New bill at POS" aria-label="New bill at POS"
+                        <a href="{{ route('businesses.pos.index', $business) }}" target="_blank" rel="opener" title="New bill at POS" aria-label="New bill at POS"
                            class="flex h-7 w-7 items-center justify-center rounded-md bg-emerald-700 text-base font-semibold leading-none text-white hover:bg-emerald-800">+</a>
                         @endcan
                     </span>
@@ -243,14 +265,15 @@
                         @forelse ($supplies->sortByDesc('id') as $supply)
                             @php($to = $supply->order_id
                                 ? route('businesses.orders.show', [$business, $supply->order_id])
-                                : ($supply->company_id ? route('businesses.companies.show', [$business, $supply->company_id]) : null))
+                                : ($supply->company_id && auth()->user()->can('configure', $business) ? route('businesses.companies.show', [$business, $supply->company_id]) : null))
                             <li>
                                 <a @if ($to) href="{{ $to }}" @endif class="flex items-center justify-between gap-3 px-4 py-2 hover:bg-emerald-50">
                                     <span class="min-w-0">
                                         <span class="block truncate text-sm font-medium text-gray-900">{{ $supply->company?->name ?? $supply->company_name ?? 'No company name' }}</span>
                                         <span class="block truncate text-xs text-gray-500">
                                             {{ $supply->invoice_no ?: 'No invoice number' }}
-                                            @if ($supply->paid?->isPositive()) · {{ $supply->paid->format() }} paid @endif
+                                            @if ($supply->is_opening) · opening stock
+                                            @elseif ($supply->settled()->isPositive()) · {{ $supply->settled()->format() }} paid{{ $supply->owner_paid->isPositive() ? ' by the owner' : '' }} @endif
                                         </span>
                                     </span>
                                     <span class="shrink-0 font-mono text-sm tabular-nums text-gray-900">{{ $supply->amount->format() }}</span>
@@ -258,6 +281,18 @@
                             </li>
                         @empty
                             <li class="px-4 py-3 text-sm text-gray-500">No stock received today.</li>
+                            @if ($lastSupplyDay)
+                                <li>
+                                    <a href="{{ route('businesses.daily.day', [$business, $lastSupplyDay->business_date->toDateString()]) }}"
+                                       class="flex items-center justify-between gap-3 px-4 py-2 hover:bg-emerald-50">
+                                        <span class="min-w-0">
+                                            <span class="block text-sm font-medium text-gray-900">Last supplies: {{ $lastSupplyDay->business_date->format('D d M Y') }}</span>
+                                            <span class="block text-xs text-gray-500">Saved under that day. Open it to see them.</span>
+                                        </span>
+                                        <span class="shrink-0 font-mono text-sm tabular-nums text-gray-900">{{ $sum($lastSupplyDay->purchaseLines, 'amount')->format() }}</span>
+                                    </a>
+                                </li>
+                            @endif
                         @endforelse
                     </ul>
                 </section>

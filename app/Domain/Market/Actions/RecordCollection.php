@@ -42,6 +42,7 @@ class RecordCollection
         ?PosBill $against = null,
         ?string $note = null,
         ?\App\Models\BusinessPaymentMethod $via = null,
+        bool $todaysBillOnly = false,
     ): DailyEntry {
         $date ??= $business->today();
 
@@ -55,6 +56,22 @@ class RecordCollection
 
         if ($against !== null && $against->business_id !== $business->id) {
             throw new LedgerException('This bill belongs to another business.');
+        }
+
+        // Taken at the till by someone who cannot enter the day: one bill of
+        // today's, its own customer, and no more than is pending on it.
+        if ($todaysBillOnly) {
+            if ($against === null
+                || $against->pharmacy_id !== $pharmacy->id
+                || $against->business_date->toDateString() !== $business->today()->toDateString()) {
+                throw new LedgerException('At the POS, only the pending amount on one of today\'s bills can be received.');
+            }
+
+            $owed = $this->outstanding->onBill($against);
+
+            if ($owed->lessThan($amount)) {
+                throw new LedgerException("Only Rs. {$owed->format()} is pending on bill {$against->reference()}.");
+            }
         }
 
         return DB::transaction(function () use ($business, $pharmacy, $amount, $by, $date, $against, $note, $via) {

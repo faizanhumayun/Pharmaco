@@ -26,7 +26,7 @@ class StockMovement extends Model
     protected $fillable = [
         'business_id', 'company_product_id', 'business_date', 'type',
         'packs', 'unit_cost', 'source_type', 'source_id', 'note', 'created_by',
-        'expires_on', 'loose', 'batch_no',
+        'expires_on', 'loose', 'batch_no', 'mrp', 'trade_price', 'own_cost', 'pos_bill_line_id',
     ];
 
     protected function casts(): array
@@ -38,6 +38,10 @@ class StockMovement extends Model
             'packs' => 'integer',
             'loose' => 'integer',
             'unit_cost' => MoneyCast::class,
+            // Only where the batch differs from its product; see BatchPrices.
+            'mrp' => MoneyCast::class,
+            'trade_price' => MoneyCast::class,
+            'own_cost' => 'boolean',
         ];
     }
 

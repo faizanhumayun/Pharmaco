@@ -60,9 +60,14 @@ Controllers authorize, delegate to an action, and redirect. Nothing else.
 - **App Owner** — `users.is_platform_admin`. Operates the platform, is a member of
   no business. `Gate::before` grants platform abilities *only*; it is deliberately
   not a blanket bypass.
-- **Business Owner / Entry Operator** — `business_user.role`, per business, mirrored
+- **Business Owner / Admin / Entry Operator / Cashier** — `business_user.role`, per business, mirrored
   into Spatie roles with teams mode (`team_foreign_key = business_id`). A user may
   be owner of one business and operator of another.
+
+Order Booker and Store Keeper are pending: listed as "Coming soon", not
+assignable (`BusinessRole::isAvailable()`) until their work is built. Purchase
+rates and stock at cost show only with `viewCosts`; profit and net position only
+with `viewReports`.
 
 Permissions live in `App\Enums\Permission`; roles are bundles of them, so a fourth
 role later is configuration rather than code.
@@ -194,8 +199,11 @@ laptop or a Windows laptop at 125–150% scaling (about 1280 × 650):
 
 - the root font size scales with the window's width (15px at 1280, 17px by
   about 1780), and since sizes are in rem everything follows;
-- on a short window (`max-height: 820px`) page headings, page padding and the
-  till's rows and foot are tightened.
+- on a short window (`max-height: 820px`) page headings and page padding are
+  tightened. The till's and receiving stock's rows and foot follow the height
+  smoothly (`clamp(…vh…)`) instead, and those two screens have no breakpoint
+  between tablet and desktop: browser zoom changes the reported size, so a
+  breakpoint there makes the layout jump.
 
 So write sizes in rem (Tailwind's own utilities, or `[9rem]`), not px, and a
 new screen is compact for free. A row of fixed columns should give its text
@@ -209,12 +217,71 @@ each, the apply button, a Clear button that shows only while something is
 filtered, and the count on its own line under the bar. Do not hand-write a
 `<form method="GET">` for filtering.
 
+### Entry pop-ups
+
+Add a product and Add a company open over the page. `resources/js/pop-ups.js`
+gives an open one the keyboard (F2, F9, Escape) and knows whether the page
+behind has unsaved entries; a pop-up never refreshes a page that has. They do
+not close on a click outside, and ask before dropping what was typed.
+
+### Unfinished deliveries and bills
+
+What is typed on Add stock is kept in `unfinished_deliveries`, one per person
+and company (`UnfinishedDeliveries`), until it is saved or discarded. It is not
+a record: it posts nothing, counts nowhere and is not mirrored
+(`mirror.skip_tables`). Only the person who started one can open it; others are
+told it exists, and whoever manages the team may discard it. Saving the
+delivery removes it in the same transaction. The browser's own copy is only for
+what never reached the server.
+
+The bill on the till works the same way: `unfinished_bills`, one per person
+(`UnfinishedBills`), removed when it is saved or cleared. It comes back with
+today's stock and prices; only a price typed at the till is kept. A correction
+of a saved bill is not kept. Both screens send through `window.sendKept`
+(`resources/js/keep.js`) and wait for a copy on its way before they save.
+
+### Links that open beside the page
+
+Write `target="_blank"` as usual. In the shop's own Pharmaco window
+(`--app`, no tabs) `resources/js/app-window.js` opens those as a second bare
+window, because the browser would otherwise open an ordinary one.
+
+Exit POS goes back to the workspace window that is already open
+(`window.backToWorkspace`, same file) and loads the dashboard only when there
+is none. Links that open POS carry `rel="opener"` so it can close itself.
+
+### Opening stock and the owner's money
+
+Stock a business already had is put in through Add stock with **Opening stock**
+ticked: Dr Stock, Cr Owner capital. No cash moves and nothing is owed. It is
+ticked by itself until the first sale; after that only the owner may tick it
+(`OpeningStock`). **Paid by owner** does the same for a later bill the owner
+pays themselves. A `purchase_lines` row says which: `paid` is the drawer's
+cash, `owner_paid` the owner's own money, `is_opening` stock from before. What
+is settled on a bill is `settled()`, never `paid` alone.
+
+What a company was already owed is added from its page (`RecordOpeningDue`),
+off the owner's investment. Deliveries wrongly entered as purchases are moved
+at `opening-stock` (`MoveDeliveriesToInvestment`), through `DayWriter`.
+A delivery's bill is corrected on the day it is on, never on today.
+
 ### Prices: pharmacy and distributor differ
 
 `Business::sellsAtMrp()` — a pharmacy sells at the MRP and has no selling price
 of its own (a discount is given at the till); a distributor keeps a trade price
 as well as the MRP. Ask `CompanyProduct::sellingPriceFor($business)` for what a
 product sells at; never read `trade_price` directly to price a sale.
+
+**Batches can have prices of their own.** `stock_movements.mrp` / `trade_price`
+are empty when a batch goes by its product's price, and `own_cost` says it is
+costed at its own `unit_cost`. Read them only through `BatchPrices`, which
+groups what is in stock by selling price; the till shows a row per group and
+the bill line sends that group's `price_key`. One product can therefore be on
+a bill twice, so anything about a bill's batches is keyed by bill line
+(`stock_movements.pos_bill_line_id`), never by product. A delivery that changes
+a product's price first calls `BatchPrices::hold()`, so stock already on the
+shelf keeps the price printed on it. On a delivery, a product's first line is
+its price from then on.
 
 ## Posting, in practice
 

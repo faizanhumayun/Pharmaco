@@ -20,7 +20,7 @@ class OrderReceiptLine extends Model
         'order_id', 'order_line_id', 'company_product_id', 'position',
         'code', 'brand_name', 'generic_name', 'strength', 'dosage_form', 'pack_size',
         'case_size', 'cartons', 'packs', 'loose', 'units_per_pack', 'rate', 'discount_percent', 'note',
-        'expires_on', 'batch_no',
+        'expires_on', 'batch_no', 'mrp', 'trade_price',
     ];
 
     protected function casts(): array
@@ -33,6 +33,8 @@ class OrderReceiptLine extends Model
             'loose' => 'integer',
             'units_per_pack' => 'integer',
             'rate' => MoneyCast::class,
+            'mrp' => MoneyCast::class,
+            'trade_price' => MoneyCast::class,
             'discount_percent' => 'decimal:3',
         ];
     }

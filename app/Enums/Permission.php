@@ -28,6 +28,8 @@ enum Permission: string
 
     // Closing (Phase 6)
     case ClosingView = 'closing.view';
+    // Counting the cash in the drawer. Counter work; agreeing the day is not.
+    case ClosingCount = 'closing.count';
     case ClosingFinalize = 'closing.finalize';
     case ClosingReopen = 'closing.reopen';
 
@@ -43,6 +45,9 @@ enum Permission: string
     case OwnerEquityRecord = 'owner_equity.record';
     case BadDebtWriteOff = 'bad_debt.write_off';
 
+    // Paying a company from its own page, against what it is owed.
+    case CompanyPay = 'company.pay';
+
     case ExpenseCreate = 'expense.create';
 
     // Company catalogue and price-list imports
@@ -50,6 +55,9 @@ enum Permission: string
     case ProductImport = 'product.import';
     // Changing a product by hand: its name, prices, reorder level, pack contents.
     case ProductEdit = 'product.edit';
+
+    // What goods cost: purchase rates on products, margins, stock at cost.
+    case CostView = 'cost.view';
 
     // Order forms sent to companies
     case OrderView = 'order.view';
@@ -60,6 +68,8 @@ enum Permission: string
     case PosSell = 'pos.sell';
     // Taking goods back against a bill: stock comes in, money or credit goes out.
     case PosReturn = 'pos.return';
+    // Taking what is pending on one of today's bills, from the till's bill history.
+    case PosCollect = 'pos.collect';
     // Correcting a bill after it was saved. Every edit is kept as a revision.
     case PosEditBill = 'pos.edit_bill';
 
@@ -78,8 +88,8 @@ enum Permission: string
     /**
      * Permissions granted to each business role.
      *
-     * The operator list is deliberately short: they enter the day's activity and
-     * nothing else. They cannot close a day, cannot write off a balance, and
+     * The operator list is deliberately short: they enter the day's activity, and
+     * keep the products and price lists it depends on right. They cannot close a day, cannot write off a balance, and
      * cannot see the business's overall position.
      *
      * @return array<string, array<string>>
@@ -89,12 +99,15 @@ enum Permission: string
         $operator = [
             self::BusinessView,
             self::DailyEntryView, self::DailyEntryCreate, self::DailyEntryPost,
-            self::ClosingView,
+            self::ClosingView, self::ClosingCount,
             self::TransactionView,
             self::ExpenseCreate,
-            self::ProductView,
+            // Rates too: whoever orders has to compare what suppliers charge.
+            self::ProductView, self::CostView,
+            // Whoever enters stock is the one who sees a wrong pack size or price.
+            self::ProductEdit, self::ProductImport,
             self::OrderView, self::OrderCreate, self::OrderSend,
-            self::PosSell, self::PosReturn,
+            self::PosSell, self::PosReturn, self::PosCollect,
             self::ReportView,
         ];
 
@@ -105,8 +118,8 @@ enum Permission: string
             self::ClosingFinalize, self::ClosingReopen,
             self::TransactionAdjust, self::TransactionReverse,
             self::StockVerify,
-            self::ProductImport, self::ProductEdit,
             self::PosEditBill,
+            self::CompanyPay,
             self::OwnerEquityRecord, self::BadDebtWriteOff,
             self::ReportViewPosition, self::ReportExport,
             self::AuditView,
@@ -134,12 +147,30 @@ enum Permission: string
             self::ProductView,
         ];
 
+        /*
+         * The counter and nothing behind it: no Daily Log, so no sales total,
+         * no purchases and no balances — only the drawer, to count it.
+         */
+        $cashier = [
+            self::BusinessView,
+            self::PosSell, self::PosReturn, self::PosCollect,
+            self::ClosingCount,
+        ];
+
+        // Not built yet (BusinessRole::isAvailable()); it can open the business
+        // and no more until its work has permissions of its own.
+        $storeKeeper = [
+            self::BusinessView,
+        ];
+
         $values = fn (array $permissions) => array_map(fn (self $p) => $p->value, $permissions);
 
         return [
             BusinessRole::Owner->value => $values($owner),
             BusinessRole::Admin->value => $values($admin),
             BusinessRole::Operator->value => $values($operator),
+            BusinessRole::Cashier->value => $values($cashier),
+            BusinessRole::StoreKeeper->value => $values($storeKeeper),
             BusinessRole::OrderBooker->value => $values($orderBooker),
         ];
     }

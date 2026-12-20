@@ -60,9 +60,11 @@ class ChangeHistory
         'opening_balance.finalized' => 'Opening balance finalized',
         'team.member_added' => 'User added',
         'team.member_updated' => 'User changed',
+        'team.password_reset' => 'Password reset',
         'order.sent' => 'Order sent',
         'price_list.applied' => 'Price list imported',
         'product.updated' => 'Product changed',
+        'delivery.unfinished_discarded' => 'Unfinished delivery discarded',
         'products.pieces_set' => 'Pack sizes updated',
         'stock.adjusted' => 'Stock adjusted',
         'stock.imported' => 'Opening stock imported',
@@ -89,6 +91,7 @@ class ChangeHistory
         'opening_balance.finalized' => 'good',
         'team.member_added' => 'info',
         'team.member_updated' => 'change',
+        'team.password_reset' => 'change',
         'order.sent' => 'good',
         'price_list.applied' => 'change',
         'stock.adjusted' => 'change',
@@ -100,7 +103,7 @@ class ChangeHistory
     private array $roles = [];
 
     /** @return Collection<int, Item> newest first */
-    public function forDailyEntry(DailyEntry $entry): Collection
+    public function forDailyEntry(DailyEntry $entry, bool $withProfit = true): Collection
     {
         $business = $entry->business;
 
@@ -109,7 +112,11 @@ class ChangeHistory
             ->where('subject_id', $entry->id)
             ->with('causer')
             ->get()
-            ->map(fn (Activity $a) => $this->fromActivity($business, $a));
+            ->map(fn (Activity $a) => $this->fromActivity($business, $a))
+            // What the day earned is not for everyone who may read its changes.
+            ->map(fn (array $i) => $withProfit ? $i : [...$i, 'changes' => array_values(array_filter(
+                $i['changes'], fn (array $change) => $change[0] !== self::FIELD_LABELS['gross_profit'],
+            ))]);
 
         // Being entered is not an audit event; it is the record's own origin.
         $created = [$this->item(

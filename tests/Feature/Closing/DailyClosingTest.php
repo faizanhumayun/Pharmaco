@@ -9,9 +9,16 @@ use App\Exceptions\ClosedPeriodException;
 use App\Models\DailyClosing;
 use App\Models\DailyEntry;
 
-/** A trading business with the specification's worked day posted. */
+/**
+ * A trading business with the specification's worked day posted, on that day.
+ *
+ * The worked day has a fixed date and these tests ask about "today", so the
+ * clock stands at it. Left to the real one they pass only on 1 September 2026.
+ */
 function businessWithPostedDay(): array
 {
+    test()->travelTo(Illuminate\Support\Carbon::parse('2026-09-01 12:00', 'Asia/Karachi'));
+
     [$business, $owner] = tradingBusiness();
 
     postDay($business, $owner);

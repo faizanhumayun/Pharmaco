@@ -36,7 +36,10 @@ class OldPosPlan
     public const EXISTS = 'exists';
     public const SKIPPED = 'skipped';
 
-    /** Supplier name given to products the old system filed under nobody. */
+    /**
+     * Supplier name given to products the old system filed under nobody, and
+     * to products brought in without the companies they name.
+     */
     public const NO_SUPPLIER = 'Supplier not recorded';
 
     /**
@@ -49,6 +52,97 @@ class OldPosPlan
         $customers = $this->customers($business, $data['customers']);
         $products = $this->products($business, $data['products']);
 
+        return [
+            'companies' => $companies,
+            'customers' => $customers,
+            'products' => $products,
+            'totals' => $this->totals($companies, $customers, $products),
+            'balances_possible' => $business->acceptsTransactions(),
+        ];
+    }
+
+    /**
+     * The same plan without the companies that were not chosen.
+     *
+     * A product belongs to its company, so a company left out takes its
+     * products, their stock and its balance with it, and the totals are
+     * counted again from what remains.
+     *
+     * @param  array<string, mixed>  $plan  from {@see self::build()}
+     * @param  list<string>  $names
+     * @return array<string, mixed>
+     */
+    public function withoutCompanies(array $plan, array $names): array
+    {
+        if ($names === []) {
+            return $plan;
+        }
+
+        $out = array_flip(array_map(fn (string $name) => $this->key($name), $names));
+
+        $companies = array_values(array_filter($plan['companies'], fn ($r) => ! isset($out[$this->key($r['name'])])));
+        $products = array_values(array_filter($plan['products'], fn ($r) => ! isset($out[$this->key($r['company'])])));
+
+        return [
+            'companies' => $companies,
+            'products' => $products,
+            'totals' => $this->totals($companies, $plan['customers'], $products),
+        ] + $plan;
+    }
+
+    /**
+     * The companies to choose from, by name, each with what comes with it.
+     * Money is in paisa, so the page can add it up without a fraction.
+     *
+     * @param  array<string, mixed>  $plan  from {@see self::build()}
+     * @return list<array{name: string, isNew: bool, products: int, lines: int, packs: int, loose: int, value: int, owed: int}>
+     */
+    public function companyChoices(array $plan): array
+    {
+        $paisa = fn (Money $money) => (int) str_replace('.', '', $money->toDecimal());
+        $choices = [];
+
+        foreach ($plan['companies'] as $row) {
+            $choices[$this->key($row['name'])] = [
+                'name' => $row['name'],
+                'isNew' => $row['status'] === self::NEW,
+                'products' => 0, 'lines' => 0, 'packs' => 0, 'loose' => 0, 'value' => 0,
+                'owed' => $row['balance_importable'] ? $paisa(Money::of($row['balance'])) : 0,
+            ];
+        }
+
+        foreach ($plan['products'] as $row) {
+            if ($row['status'] !== self::NEW) {
+                continue;
+            }
+
+            $choice = &$choices[$this->key($row['company'])];
+            $choice['products']++;
+
+            if ($row['qty'] > 0 || $row['loose'] > 0) {
+                $choice['lines']++;
+                $choice['packs'] += $row['qty'];
+                $choice['loose'] += $row['loose'];
+                $choice['value'] += $paisa(Money::of($row['value']));
+            }
+
+            unset($choice);
+        }
+
+        // By name, so two spellings of one company sit side by side.
+        ksort($choices, SORT_STRING);
+
+        return array_values($choices);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $companies
+     * @param  list<array<string, mixed>>  $customers
+     * @param  list<array<string, mixed>>  $products
+     * @return array<string, int|string>
+     */
+    private function totals(array $companies, array $customers, array $products): array
+    {
         $new = fn (array $rows) => array_values(array_filter($rows, fn ($r) => $r['status'] === self::NEW));
         $sum = fn (array $rows, string $key) => array_reduce(
             $rows, fn (Money $t, $r) => $t->plus($r[$key] ?? '0'), Money::zero()
@@ -57,28 +151,22 @@ class OldPosPlan
         $stockRows = array_filter($products, fn ($p) => $p['status'] === self::NEW && ($p['qty'] > 0 || $p['loose'] > 0));
 
         return [
-            'companies' => $companies,
-            'customers' => $customers,
-            'products' => $products,
-            'totals' => [
-                'companies_new' => count($new($companies)),
-                'companies_exist' => count($companies) - count($new($companies)),
-                'customers_new' => count($new($customers)),
-                'customers_exist' => count(array_filter($customers, fn ($r) => $r['status'] === self::EXISTS)),
-                'customers_skipped' => count(array_filter($customers, fn ($r) => $r['status'] === self::SKIPPED)),
-                'products_new' => count($new($products)),
-                'products_exist' => count(array_filter($products, fn ($r) => $r['status'] === self::EXISTS)),
-                'products_skipped' => count(array_filter($products, fn ($r) => $r['status'] === self::SKIPPED)),
-                'stock_lines' => count($stockRows),
-                'stock_packs' => array_sum(array_column($stockRows, 'qty')),
-                'stock_loose' => array_sum(array_column($stockRows, 'loose')),
-                'stock_value' => $sum($stockRows, 'value')->toDecimal(),
-                'owed_by_customers' => $sum(array_filter($customers, fn ($r) => $r['balance_importable']), 'balance')->toDecimal(),
-                'owed_to_companies' => $sum(array_filter($companies, fn ($r) => $r['balance_importable']), 'balance')->toDecimal(),
-                'customer_balances' => count(array_filter($customers, fn ($r) => $r['balance_importable'])),
-                'company_balances' => count(array_filter($companies, fn ($r) => $r['balance_importable'])),
-            ],
-            'balances_possible' => $business->acceptsTransactions(),
+            'companies_new' => count($new($companies)),
+            'companies_exist' => count($companies) - count($new($companies)),
+            'customers_new' => count($new($customers)),
+            'customers_exist' => count(array_filter($customers, fn ($r) => $r['status'] === self::EXISTS)),
+            'customers_skipped' => count(array_filter($customers, fn ($r) => $r['status'] === self::SKIPPED)),
+            'products_new' => count($new($products)),
+            'products_exist' => count(array_filter($products, fn ($r) => $r['status'] === self::EXISTS)),
+            'products_skipped' => count(array_filter($products, fn ($r) => $r['status'] === self::SKIPPED)),
+            'stock_lines' => count($stockRows),
+            'stock_packs' => array_sum(array_column($stockRows, 'qty')),
+            'stock_loose' => array_sum(array_column($stockRows, 'loose')),
+            'stock_value' => $sum($stockRows, 'value')->toDecimal(),
+            'owed_by_customers' => $sum(array_filter($customers, fn ($r) => $r['balance_importable']), 'balance')->toDecimal(),
+            'owed_to_companies' => $sum(array_filter($companies, fn ($r) => $r['balance_importable']), 'balance')->toDecimal(),
+            'customer_balances' => count(array_filter($customers, fn ($r) => $r['balance_importable'])),
+            'company_balances' => count(array_filter($companies, fn ($r) => $r['balance_importable'])),
         ];
     }
 

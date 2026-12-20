@@ -4,7 +4,7 @@
     the count. The list is placed on the screen, not in the table, so a
     scrolling table never cuts it off.
 --}}
-@props(['product', 'from' => null])
+@props(['product', 'from' => null, 'costs' => true])
 
 @if ($from)
     @php($best = $from->first())
@@ -23,14 +23,14 @@
                 @foreach ($from->slice(1) as $other)
                     <div class="flex justify-between gap-4 px-3 py-0.5">
                         <span class="text-gray-900">{{ $other['company']->name }}</span>
-                        <span class="font-mono tabular-nums text-gray-600">{{ $other['rate']?->format() ?? '—' }}</span>
+                        @if ($costs) <span class="font-mono tabular-nums text-gray-600">{{ $other['rate']?->format() ?? '—' }}</span> @endif
                     </div>
                 @endforeach
-                <p class="mt-1 border-t border-gray-100 px-3 pt-1 text-gray-500">Rate of each one's latest delivery</p>
+                @if ($costs) <p class="mt-1 border-t border-gray-100 px-3 pt-1 text-gray-500">Rate of each one's latest delivery</p> @endif
             </div>
         </template>
     </span>
-    @if ($best['rate'])
+    @if ($costs && $best['rate'])
         <div class="text-xs text-emerald-700">Best rate {{ $best['rate']->format() }}</div>
     @endif
 @else

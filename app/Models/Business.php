@@ -219,6 +219,12 @@ class Business extends Model
         return $this->hasMany(Order::class);
     }
 
+    /** Deliveries begun on Add stock and not saved yet. */
+    public function unfinishedDeliveries(): HasMany
+    {
+        return $this->hasMany(UnfinishedDelivery::class);
+    }
+
     /** Every company's catalogue, across all of them. */
     public function products(): HasMany
     {
@@ -324,6 +330,8 @@ class Business extends Model
      */
     public const INVOICE_COLUMNS = [
         'batch' => 'Batch no.',
+        // Printed under the batch number, in the same column.
+        'expiry' => 'Expiry (under batch)',
         'form' => 'Form',
         'scheme' => 'Scheme (Schm)',
         'mrp' => 'MRP',

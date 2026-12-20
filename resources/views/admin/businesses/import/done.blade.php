@@ -37,6 +37,13 @@
         @php($keptCount = $kept ? count($kept['customers'] ?? []) + count($kept['companies'] ?? []) : 0)
         @php($keptTotal = fn ($rows) => array_reduce($rows ?? [], fn ($t, $row) => $t->plus($row['balance']), \App\Support\Money::zero()))
 
+        @if ($leftOut = $import->options['companies_left_out'] ?? [])
+            <x-panel title="Companies not imported"
+                     description="These were unticked, so nothing of theirs was imported. To add one later, upload the file again and tick it.">
+                <p class="px-4 py-4 text-sm text-gray-700 sm:px-6">{{ implode(', ', $leftOut) }}</p>
+            </x-panel>
+        @endif
+
         <x-panel title="Next steps">
             <ol class="list-decimal space-y-3 px-8 py-4 text-sm text-gray-700">
                 @if ($business->opening_date === null)

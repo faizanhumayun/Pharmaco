@@ -52,6 +52,42 @@ class Outstanding
         return $owed->isNegative() ? Money::zero() : $owed;
     }
 
+    /**
+     * What a set of bills came to, and how much of it has come in: paid at the
+     * sale (change given back is not kept), plus collected on them since, less
+     * what was refunded. Every way of paying counts, not only notes.
+     *
+     * @param  Collection<int, PosBill>  $bills
+     * @return array{sold: Money, received: Money, returned: Money, pending: Money}
+     */
+    public function takings(Collection $bills): array
+    {
+        $collected = CollectionAllocation::query()
+            ->whereIn('pos_bill_id', $bills->pluck('id'))
+            ->get(['pos_bill_id', 'amount'])
+            ->groupBy('pos_bill_id')
+            ->map(fn ($rows) => Money::sum($rows->pluck('amount')));
+
+        $in = fn (PosBill $bill) => $bill->received->minus($bill->change())
+            ->plus($collected[$bill->id] ?? Money::zero())
+            ->minus(Money::sum($bill->returns->pluck('refunded')));
+
+        $owed = function (PosBill $bill) use ($collected) {
+            $left = $bill->credit()
+                ->minus($collected[$bill->id] ?? Money::zero())
+                ->minus($bill->returnedOnAccount());
+
+            return $left->isNegative() ? Money::zero() : $left;
+        };
+
+        return [
+            'sold' => Money::sum($bills->pluck('total')),
+            'received' => Money::sum($bills->map($in)),
+            'returned' => Money::sum($bills->map(fn (PosBill $bill) => $bill->returned())),
+            'pending' => Money::sum($bills->map($owed)),
+        ];
+    }
+
     /** What has been brought in against one bill since it was rung up. */
     public function collectedOn(PosBill $bill): Money
     {

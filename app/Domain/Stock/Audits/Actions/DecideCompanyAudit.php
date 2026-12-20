@@ -72,12 +72,12 @@ class DecideCompanyAudit
                 $this->resolve->approve($count, $by, $reason ?? "Company audit of {$name}", post: false);
             }
 
-            // Counts that matched in total can still have found undated stock
-            // under a real batch: that goes onto the batch, quantity unchanged.
+            // Counts that matched in total can still have found more of one
+            // batch and less of another: each is put right, the total unchanged.
             StockCount::query()
                 ->whereIn('id', $audit->items()->whereNotNull('stock_count_id')->select('stock_count_id'))
                 ->where('status', StockCount::AGREED)
-                ->whereHas('lines', fn ($q) => $q->where('is_new', true))
+                ->has('lines')
                 ->with('product', 'lines')
                 ->get()
                 ->each(fn (StockCount $count) => $this->resolve->redate($count, $by));

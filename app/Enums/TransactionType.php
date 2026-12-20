@@ -16,6 +16,12 @@ enum TransactionType: string
     case PurchaseCredit = 'PURCHASE_CREDIT';
     case PurchaseCash = 'PURCHASE_CASH';
     case PurchaseReturn = 'PURCHASE_RETURN';
+    // Goods the owner's own money paid for, not the drawer's.
+    case PurchaseByOwner = 'PURCHASE_OWNER';
+    // Goods the business already had when it started here.
+    case OpeningStock = 'OPENING_STOCK';
+    // What a company was already owed when the business started here.
+    case CompanyOpening = 'COMPANY_OPENING';
 
     case SaleCash = 'SALE_CASH';
     case SaleCredit = 'SALE_CREDIT';
@@ -47,6 +53,9 @@ enum TransactionType: string
             self::PurchaseCredit => 'Credit purchase',
             self::PurchaseCash => 'Cash purchase',
             self::PurchaseReturn => 'Purchase return',
+            self::PurchaseByOwner => 'Purchase paid by the owner',
+            self::OpeningStock => 'Opening stock',
+            self::CompanyOpening => 'Starting balance',
             self::SaleCash => 'Cash sale',
             self::SaleCredit => 'Credit sale',
             self::SalesReturn => 'Sales return',

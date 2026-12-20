@@ -221,6 +221,12 @@ class OrderController extends Controller
             'sellRequired' => $business->sellsAtMrp(),
             'sellLabel' => 'Trade',
             'business' => $business,
+            // New stock before the first sale is opening stock unless unticked;
+            // a delivery being put right opens as it was saved.
+            'isOpening' => $order->purchaseLine?->is_opening ?? ($order->status !== \App\Enums\OrderStatus::Received && app(\App\Domain\Opening\OpeningStock::class)->isDefault($business)),
+            'openingAllowed' => $order->purchaseLine?->is_opening || app(\App\Domain\Opening\OpeningStock::class)->allowedFor(auth()->user(), $business),
+            'ownerPaid' => $order->purchaseLine !== null && ! $order->purchaseLine->is_opening && $order->purchaseLine->owner_paid->isPositive(),
+            'ownerCanPay' => auth()->user()->can('recordOwnerEquity', $business),
             // What this supplier is owed on the ledger today, so an overpayment
             // can say whether it is settling earlier bills or running ahead.
             'companyOutstanding' => $company->account
@@ -229,6 +235,10 @@ class OrderController extends Controller
             // Already received means this is a correction, so the form opens
             // showing what was recorded rather than what was ordered.
             'order' => $order->loadLines()->load('company', 'receiptLines', 'purchaseLine.dailyEntry'),
+            // Prices its batches hold on their own, for a delivery put right.
+            'ownPrices' => \App\Models\StockMovement::forBusiness($business)
+                ->where('source_type', $order->getMorphClass())->where('source_id', $order->id)->get()
+                ->keyBy(fn ($m) => $m->company_product_id.'|'.\App\Domain\Stock\ExpiryWatch::batchKey($m->batch_no, $m->expires_on?->toDateString())),
         ]);
     }
 
@@ -246,17 +256,17 @@ class OrderController extends Controller
              */
             $data = $request->receiptData();
 
-            app(\App\Domain\Products\Actions\ApplyDeliveryPrices::class)->handle(
-                $business,
-                collect($data['extras'] ?? [])
-                    ->filter(fn ($row) => ! empty($row['company_product_id']))
-                    ->keyBy('company_product_id')
-                    ->map(fn ($row) => ['mrp' => $row['mrp'] ?? null, 'trade' => $row['trade'] ?? null])
-                    ->all(),
-                $request->user(),
-            );
+            // Together: a delivery refused leaves no price changed behind it.
+            $order = \Illuminate\Support\Facades\DB::transaction(function () use ($business, $order, $data, $action, $request) {
+                app(\App\Domain\Products\Actions\ApplyDeliveryPrices::class)->fromLines(
+                    $business,
+                    $data['extras'] ?? [],
+                    $request->user(),
+                    correcting: $order->status === \App\Enums\OrderStatus::Received ? $order : null,
+                );
 
-            $order = $action->handle($order, $data, $request->user());
+                return $action->handle($order, $data, $request->user());
+            });
         } catch (RuntimeException $e) {
             return back()->withInput()->withErrors(['status' => $e->getMessage()]);
         }

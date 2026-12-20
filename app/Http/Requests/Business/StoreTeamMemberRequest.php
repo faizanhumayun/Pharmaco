@@ -22,7 +22,7 @@ class StoreTeamMemberRequest extends FormRequest
             // Used only when the email has no login yet; an existing login keeps
             // its own password.
             'password' => ['required', 'confirmed', Password::defaults()],
-            'role' => ['required', Rule::enum(BusinessRole::class)],
+            'role' => ['required', Rule::enum(BusinessRole::class)->only(BusinessRole::available())],
         ];
     }
 

@@ -1,6 +1,11 @@
 <x-workspace-layout :business="$business">
     <x-slot name="header">
+        {{-- Company accounts are not open to everyone who may import. --}}
+        @cannot('configure', $business)
+            <x-back-link :href="route('businesses.products.index', $business)" label="Products" />
+        @else
         <x-back-link :href="route('businesses.companies.show', [$business, $company])" :label="$company->name" />
+        @endcannot
         <h1 class="text-xl font-semibold text-gray-900">Price lists — {{ $company->name }}</h1>
         <p class="mt-1 text-sm text-gray-500">
             All price list files from this company, applied or not. Each file is kept as the source of

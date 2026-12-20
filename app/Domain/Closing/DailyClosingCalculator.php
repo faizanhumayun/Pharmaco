@@ -50,8 +50,12 @@ class DailyClosingCalculator
 
             // Total at cost — what stock gained.
             'purchases' => $this->movementByType($business, $date, [
-                TransactionType::PurchaseCredit, TransactionType::PurchaseCash,
+                TransactionType::PurchaseCredit, TransactionType::PurchaseCash, TransactionType::PurchaseByOwner,
             ]),
+            // Of those, paid with the owner's own money; and stock the business
+            // already had. Neither touches the drawer.
+            'purchases_by_owner' => $this->movementByType($business, $date, [TransactionType::PurchaseByOwner]),
+            'opening_stock_added' => $this->movementByType($business, $date, [TransactionType::OpeningStock]),
             // Paid at the time of buying: cash out, but not a payable movement.
             'purchases_paid' => $this->movementByType($business, $date, [TransactionType::PurchaseCash]),
             // Left owing: what today's buying added to the companies.

@@ -1,3 +1,4 @@
+@php($seesCost = auth()->user()->can('viewCosts', $business))
 <x-workspace-layout :business="$business">
     <x-slot name="header">
         <h1 class="text-xl font-semibold text-gray-900">Products</h1>
@@ -109,8 +110,8 @@
                         <tr>
                             @foreach ([
                                 ['Product', 'left'], ['Generic', 'left'], ['Pack', 'left'], ['Company', 'left'],
-                                ['MRP', 'right'], ...($business->sellsAtMrp() ? [] : [['Trade price', 'right']]), ['Purchase rate', 'right'],
-                                ['Price | Margin', 'right'], ['Carton', 'right'], ['Stock', 'left'], ['Price date', 'right'],
+                                ['MRP', 'right'], ...($business->sellsAtMrp() ? [] : [['Trade price', 'right']]),
+                                ...($seesCost ? [['Purchase rate', 'right'], ['Price | Margin', 'right']] : []), ['Carton', 'right'], ['Stock', 'left'], ['Price date', 'right'],
                             ] as [$heading, $align])
                                 <th class="whitespace-nowrap px-3 py-2 text-xs font-semibold uppercase tracking-wide text-gray-500 {{ $align === 'right' ? 'text-right' : 'text-left' }} {{ $loop->first ? 'sm:px-6' : '' }}">
                                     {{-- Two figures in one column: each half has a fixed
@@ -146,12 +147,13 @@
                                     @endif
                                 </td>
                                 <td class="px-3 py-2 text-gray-600">
-                                    <x-supplier-cell :product="$product" :from="$suppliers->get($product->id)" />
+                                    <x-supplier-cell :product="$product" :from="$suppliers->get($product->id)" :costs="$seesCost" />
                                 </td>
                                 <td class="px-3 py-2 text-right font-mono tabular-nums text-gray-900">{{ $product->mrp?->format() ?? '—' }}</td>
                                 @unless ($business->sellsAtMrp())
                                     <td class="px-3 py-2 text-right font-mono tabular-nums text-gray-900">{{ $product->trade_price?->format() ?? '—' }}</td>
                                 @endunless
+                                @if ($seesCost)
                                 <td class="px-3 py-2 text-right font-mono tabular-nums font-semibold text-gray-900">{{ $product->purchase_rate?->format() ?? '—' }}</td>
                                 {{-- What it sells at, then what is kept of that. --}}
                                 <td class="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
@@ -165,6 +167,7 @@
                                         @endif
                                     </span>
                                 </td>
+                                @endif
                                 <td class="px-3 py-2 text-right font-mono tabular-nums text-gray-600">{{ $product->case_size ?? '—' }}</td>
                                 @php($held = (int) ($onHand[$product->id] ?? 0))
                                 @php($looseHeld = (int) ($looseOnHand[$product->id] ?? 0))
@@ -198,14 +201,15 @@
                                     @if (array_filter($filters))
                                         No products found.
                                     @elseif ($companies->isEmpty())
-                                        No companies yet. Please
+                                        No companies yet.
+                                        @can('configure', $business)
+                                        Please
                                         <a href="{{ route('businesses.companies.index', $business) }}"
                                            class="font-medium text-emerald-700 hover:text-emerald-800">add a company</a>
                                         before importing a price list.
+                                        @endcan
                                     @else
-                                        No products yet. Open a company and import its price list.
-                                        <a href="{{ route('businesses.companies.index', $business) }}"
-                                           class="font-medium text-emerald-700 hover:text-emerald-800">Select a company</a>.
+                                        No products yet. Import a company's price list to add them.
                                     @endif
                                 </td>
                             </tr>
@@ -216,7 +220,7 @@
                     @if ($footer['products'] > 0)
                         <tfoot class="sticky bottom-0 bg-gray-50 shadow-[0_-1px_0_0_rgb(var(--line-rgb))]">
                             <tr>
-                                <td colspan="{{ $business->sellsAtMrp() ? 8 : 9 }}" class="px-3 py-2 text-right text-sm font-semibold text-gray-900 sm:px-6">
+                                <td colspan="{{ ($business->sellsAtMrp() ? 8 : 9) - ($seesCost ? 0 : 2) }}" class="px-3 py-2 text-right text-sm font-semibold text-gray-900 sm:px-6">
                                     {{ number_format($footer['products']) }} products · {{ number_format($footer['inStock']) }} in stock
                                 </td>
                                 <td class="px-3 py-2 font-mono text-base font-semibold tabular-nums text-gray-900">

@@ -45,6 +45,19 @@ class ReceiveOrderRequest extends FormRequest
             // before the bill is to hand.
             'invoice_no' => ['nullable', 'string', 'max:60'],
             'paid' => ['nullable', 'string', 'regex:/^[\d,]*\.?\d*$/'],
+            'opening_stock' => ['nullable', 'boolean', function ($attribute, $value, $fail) {
+                // Already said so on this delivery, or allowed to say it now.
+                if ($value && ! $this->route('order')->purchaseLine?->is_opening
+                    && ! app(\App\Domain\Opening\OpeningStock::class)->allowedFor($this->user(), $this->route('business'))) {
+                    $fail('Only the owner can add opening stock once the business has started selling.');
+                }
+            }],
+            'paid_by' => ['nullable', 'in:shop,owner', function ($attribute, $value, $fail) {
+                if ($value === 'owner' && ! ($this->route('order')->purchaseLine?->owner_paid->isPositive() ?? false)
+                    && ! $this->user()->can('recordOwnerEquity', $this->route('business'))) {
+                    $fail('Only the owner can record a bill as paid by the owner.');
+                }
+            }],
         ];
     }
 
@@ -95,6 +108,9 @@ class ReceiveOrderRequest extends FormRequest
             // bill_amount is deliberately absent: the action derives it from
             // the delivery rather than believing the form.
             'paid' => $this->input('paid'),
+            // Only when said: a correction that is silent keeps what was saved.
+            ...($this->has('opening_stock') ? ['opening_stock' => $this->boolean('opening_stock')] : []),
+            ...($this->filled('paid_by') ? ['paid_by' => $this->input('paid_by')] : []),
         ];
     }
 }

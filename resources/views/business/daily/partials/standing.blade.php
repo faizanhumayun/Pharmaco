@@ -58,6 +58,8 @@
         : 'No sales on this day';
     // Short (positive) or over (negative) on approved counts today, at cost.
     $stockVariance = $figures['stock_variance'] ?? \App\Support\Money::zero();
+    $byOwner = $figures['purchases_by_owner'] ?? \App\Support\Money::zero();
+    $openingAdded = $figures['opening_stock_added'] ?? \App\Support\Money::zero();
     $stockMove = $figures['closing_stock']->minus($figures['opening_stock']);
     $cashMove = $figures['closing_cash']->minus($figures['opening_cash']);
     $netMove = $figures['net_position']->minus($openingNetPosition);
@@ -74,12 +76,12 @@
                 [$figures['receivable_delta'], 'today'], 'neutral'],
         ],
         'Purchases' => [
-            ['Purchases', $figures['purchases'], $rs($figures['purchases_paid']) . ' paid now · ' . $rs($figures['purchases_on_account']) . ' on credit', null, null],
+            ['Purchases', $figures['purchases'], $rs($figures['purchases_paid']) . ' paid now · ' . $rs($figures['purchases_on_account']) . ' on credit' . ($byOwner->isZero() ? '' : ' · ' . $rs($byOwner) . ' paid by the owner'), null, null],
             ['Supplier pending amount', $figures['closing_payable'],
                 'Start of day ' . $rs($figures['opening_payable']) . ' · + ' . $rs($figures['purchases_on_account']) . ' bought on credit · − ' . $rs($figures['company_payments']) . ' paid',
                 [$figures['payable_delta'], 'today'], 'up-bad'],
             ['Stock', $figures['closing_stock'],
-                'Last night ' . $rs($figures['opening_stock']) . ' · + ' . $rs($figures['purchases']) . ' bought · − ' . $rs($figures['cogs']) . ' sold at cost'
+                'Last night ' . $rs($figures['opening_stock']) . ' · + ' . $rs($figures['purchases']) . ' bought' . ($openingAdded->isZero() ? '' : ' · + ' . $rs($openingAdded) . ' opening stock') . ' · − ' . $rs($figures['cogs']) . ' sold at cost'
                     . ($stockVariance->isZero() ? '' : ($stockVariance->isPositive() ? ' · − ' . $rs($stockVariance) . ' short on counts' : ' · + ' . $rs($stockVariance->absolute()) . ' found on counts')),
                 [$stockMove, 'since last night'], 'neutral'],
         ],
@@ -106,8 +108,20 @@
         ],
     ];
 
+    /*
+     * Someone who enters the day and counts its drawer, but is not shown what
+     * the business earns or is worth: the day's own figures, and no more.
+     */
+    if (! $seesProfit) {
+        $shown = ['Sales', 'Client pending amount', 'Purchases', 'Expenses', 'Today\'s cash in the drawer'];
+        $rows = array_filter(array_map(
+            fn (array $cards) => array_values(array_filter($cards, fn (array $card) => in_array($card[0], $shown, true))),
+            $rows,
+        ));
+    }
+
     // Two columns on a laptop, the row's own count on a wide screen.
-    $cols = [2 => 'sm:grid-cols-2', 3 => 'sm:grid-cols-2 xl:grid-cols-3', 4 => 'sm:grid-cols-2 xl:grid-cols-4'];
+    $cols = [1 => 'sm:grid-cols-2', 2 => 'sm:grid-cols-2', 3 => 'sm:grid-cols-2 xl:grid-cols-3', 4 => 'sm:grid-cols-2 xl:grid-cols-4'];
 @endphp
 
 @include('business.daily.partials.closing-notice')
@@ -162,10 +176,10 @@
 <div class="grid gap-4 xl:grid-cols-2">
     {{-- Today's drawer, line by line; then all the cash, with the owner. --}}
     <div class="space-y-4">
-        @foreach ([
+        @foreach (array_filter([
             ['Cash in the drawer today', 'Only the day\'s own cash. The drawer starts each day empty.', $drawer],
-            ['Cash with the owner', 'The daily takings the owner has taken home, and today\'s drawer.', $owner],
-        ] as [$panelTitle, $panelText, $panelRows])
+            $seesProfit ? ['Cash with the owner', 'The daily takings the owner has taken home, and today\'s drawer.', $owner] : null,
+        ]) as [$panelTitle, $panelText, $panelRows])
             <x-panel :title="$panelTitle" :description="$panelText">
                 <dl class="divide-y divide-gray-100 text-sm">
                     @foreach ($panelRows as [$label, $value, $strong])

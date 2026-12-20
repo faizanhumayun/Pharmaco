@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Business;
 
 use App\Domain\Orders\Actions\RecordDirectDelivery;
+use App\Domain\Orders\UnfinishedDeliveries;
 use App\Domain\Products\Actions\ApplyDeliveryPrices;
 use App\Domain\Products\Actions\RecordProductPrice;
 use App\Domain\Products\Actions\UpdateProduct;
 use App\Domain\Products\MatchKey;
 use App\Enums\DosageForm;
 use App\Exceptions\LedgerException;
+use App\Domain\Opening\OpeningStock;
 use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\Company;
@@ -31,7 +33,7 @@ use Illuminate\Validation\ValidationException;
  */
 class DirectDeliveryController extends Controller
 {
-    public function create(Request $request, Business $business): View
+    public function create(Request $request, Business $business, UnfinishedDeliveries $unfinished): View
     {
         $this->authorize('manageOrders', $business);
 
@@ -82,6 +84,14 @@ class DirectDeliveryController extends Controller
             'sellRequired' => $business->sellsAtMrp(),
             'sellLabel' => 'Trade',
             'dayClosed' => $business->isDayClosed($business->today()),
+            'openingDefault' => app(OpeningStock::class)->isDefault($business),
+            'openingAllowed' => app(OpeningStock::class)->allowedFor($request->user(), $business),
+            'ownerCanPay' => $request->user()->can('recordOwnerEquity', $business),
+            // Begun earlier and not saved: their own to continue, and word
+            // of anybody else's.
+            'unfinished' => $unfinished->of($business, $request->user()),
+            'othersUnfinished' => $unfinished->ofOthers($business, $request->user()),
+            'mayDiscardOthers' => $request->user()->can('manageMembers', $business),
         ]);
     }
 
@@ -101,6 +111,15 @@ class DirectDeliveryController extends Controller
 
         $request->merge(['brand_name' => trim(preg_replace('/\s+/', ' ', (string) $request->input('brand_name')) ?? '')]);
 
+        // Prices may be typed "1,250"; anything else that is not a number is
+        // refused beside its box rather than dropped.
+        foreach (['purchase_rate', 'trade_price', 'mrp'] as $field) {
+            if (is_string($request->input($field))) {
+                $request->merge([$field => preg_replace('/[,\s]/', '', $request->input($field)) ?: null]);
+            }
+        }
+        $price = ['nullable', 'string', 'regex:/^\d{1,12}(\.\d+)?$/'];
+
         $data = $request->validate([
             'company_id' => ['required', 'integer'],
             'brand_name' => ['required', 'string', 'max:200', 'regex:/\S/'],
@@ -111,10 +130,14 @@ class DirectDeliveryController extends Controller
             'pack_size' => ['nullable', 'string', 'max:60'],
             'strength' => ['nullable', 'string', 'max:60'],
             'generic_name' => ['nullable', 'string', 'max:255'],
-            'purchase_rate' => ['nullable', 'string'],
+            'purchase_rate' => $price,
             // A distributor's selling price; a pharmacy sells at the MRP.
-            'trade_price' => ['nullable', 'string'],
-            'mrp' => ['nullable', 'string'],
+            'trade_price' => $price,
+            'mrp' => $price,
+        ], [
+            'purchase_rate.regex' => 'Enter the purchase rate as a number.',
+            'trade_price.regex' => 'Enter the T.P as a number.',
+            'mrp.regex' => 'Enter the MRP as a number.',
         ]);
 
         $money = fn (?string $v) => ($v = str_replace([',', ' '], '', (string) $v)) !== '' && is_numeric($v) && (float) $v > 0 ? $v : null;
@@ -165,9 +188,21 @@ class DirectDeliveryController extends Controller
             )]);
         }
 
-        $product = null;
+        // A different product whose key comes out the same: the key ignores
+        // signs and the type, so "1%" meets "1" and a cream meets an ointment.
+        $holder = CompanyProduct::forBusiness($business)
+            ->where('company_id', $company->id)->where('match_key', $key)->first();
 
-        $product ??= CompanyProduct::create([
+        if ($holder !== null) {
+            // The company's own item code belongs to one product only.
+            if ($typed !== '') {
+                throw ValidationException::withMessages(['code' => "Code {$typed} already belongs to {$holder->label()}."]);
+            }
+
+            $key = MatchKey::distinct($key, $data['brand_name'], (string) ($data['strength'] ?? ''), (string) ($data['pack_size'] ?? ''), $data['dosage_form']);
+        }
+
+        $product = CompanyProduct::create([
             'business_id' => $business->id,
             'company_id' => $company->id,
             'match_key' => $key,
@@ -271,14 +306,18 @@ class DirectDeliveryController extends Controller
         RecordDirectDelivery $action,
         ApplyDeliveryPrices $prices,
         UpdateProduct $update,
+        UnfinishedDeliveries $unfinished,
     ): RedirectResponse|JsonResponse {
         $this->authorize('manageOrders', $business);
 
         $data = $request->validate([
             'company_id' => ['required', 'integer'],
             // Their bill's number is what ties this delivery to their account.
-            'invoice_no' => ['required', 'string', 'max:60'],
+            // Stock from before the business started here may have none.
+            'invoice_no' => [$request->boolean('opening_stock') ? 'nullable' : 'required', 'string', 'max:60'],
             'paid' => ['nullable', 'string'],
+            'opening_stock' => ['nullable', 'boolean'],
+            'paid_by' => ['nullable', 'in:shop,owner'],
             'notes' => ['nullable', 'string', 'max:255'],
             'lines' => ['required', 'array', 'min:1'],
             'lines.*.company_product_id' => ['required', 'integer'],
@@ -310,6 +349,11 @@ class DirectDeliveryController extends Controller
             'lines.required' => 'Add at least one product.',
         ]);
 
+        abort_if($request->boolean('opening_stock') && ! app(OpeningStock::class)->allowedFor($request->user(), $business), 403,
+            'Only the owner can add opening stock once the business has started selling.');
+        abort_if(($data['paid_by'] ?? 'shop') === 'owner' && ! $request->user()->can('recordOwnerEquity', $business), 403,
+            'Only the owner can record a bill as paid by the owner.');
+
         $from = Company::forBusiness($business)->find($data['company_id']);
 
         if ($from !== null && ! $from->is_active) {
@@ -321,7 +365,7 @@ class DirectDeliveryController extends Controller
              * One piece of work: a delivery that is refused further down
              * leaves no pack size or price changed behind it either.
              */
-            $order = DB::transaction(function () use ($business, $data, $request, $update, $prices, $action) {
+            $order = DB::transaction(function () use ($business, $data, $request, $update, $prices, $action, $unfinished) {
                 // First, so the stock that follows is counted in the right packs.
                 $this->applyPackSizes($business, $data['lines'], $request->user(), $update);
 
@@ -332,15 +376,14 @@ class DirectDeliveryController extends Controller
                  * price history, so every figure has to be on the product by then
                  * or the row records a price that was already out of date.
                  */
-                $prices->handle(
-                    $business,
-                    collect($data['lines'])->keyBy('company_product_id')
-                        ->map(fn ($line) => ['mrp' => $line['mrp'] ?? null, 'trade' => $line['trade'] ?? null])
-                        ->all(),
-                    $request->user(),
-                );
+                $prices->fromLines($business, $data['lines'], $request->user());
 
-                return $action->handle($business, $data, $request->user());
+                $order = $action->handle($business, $data, $request->user());
+
+                // In stock and no longer unfinished: both or neither.
+                $unfinished->finished($business, $request->user(), (int) $data['company_id']);
+
+                return $order;
             });
         } catch (LedgerException|\RuntimeException $e) {
             throw ValidationException::withMessages(['lines' => $e->getMessage()]);

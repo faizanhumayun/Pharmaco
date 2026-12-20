@@ -12,6 +12,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\DailyClosing;
 use App\Support\Money;
+use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -48,9 +49,41 @@ class DailyClosingController extends Controller
         return redirect()->route('businesses.daily.day', [$business, $date->toDateString(), 'section' => 'standing']);
     }
 
+    /**
+     * Today's drawer, for someone at the counter who has no Daily Log to
+     * count it from: the cash that should be in it, and nothing else.
+     */
+    public function count(Business $business): View
+    {
+        $this->authorize('reconcile', [DailyClosing::class, $business]);
+
+        $day = $business->today();
+        $closing = DailyClosing::forBusiness($business)->where('business_date', $day->toDateString())->first();
+        $figures = $this->calculator->compute($business, $day);
+        $carried = $this->calculator->carriedCash($business, $day);
+
+        return view('business.closing.count', [
+            'business' => $business,
+            'day' => $day,
+            'closing' => $closing,
+            'figures' => $figures,
+            'carried' => $carried,
+            'drawerCash' => $figures['closing_cash']->minus($carried),
+            'drawerCounted' => $closing?->counted_cash?->minus($carried),
+            'closed' => $business->isDayClosed($day),
+        ]);
+    }
+
     public function reconcile(Request $request, Business $business, string $date, ReconcileCash $action): RedirectResponse
     {
         $this->authorize('reconcile', [DailyClosing::class, $business]);
+
+        // Someone who cannot open past days counts today's drawer only.
+        abort_unless(
+            $request->user()->can('viewAny', [DailyClosing::class, $business])
+                || $date === $business->today()->toDateString(),
+            403,
+        );
 
         $validated = $request->validate([
             // May be below zero: the owner treats a drawer that paid out more

@@ -157,7 +157,7 @@ it('refuses to finalize without the confirmation tick', function () {
         ->assertSessionHasErrors('confirmed');
 });
 
-it('refuses to finalize an opening balance of nothing', function () {
+it('finalizes an opening balance of zero without posting a journal', function () {
     $business = setupBusiness();
 
     $this->actingAs(platformAdmin())->put(route('admin.businesses.opening.update', $business), [
@@ -167,7 +167,23 @@ it('refuses to finalize an opening balance of nothing', function () {
 
     $this->actingAs(platformAdmin())
         ->post(route('admin.businesses.opening.finalize', $business), ['confirmed' => '1'])
-        ->assertSessionHasErrors();
+        ->assertSessionHasNoErrors();
+
+    $opening = $business->openingBalance()->first();
+
+    expect($opening->status)->toBe(OpeningBalanceStatus::Finalized)
+        ->and($opening->transaction_id)->toBeNull()
+        ->and(Transaction::forBusiness($business)->count())->toBe(0)
+        ->and($business->fresh()->acceptsTransactions())->toBeTrue();
+
+    $this->get(route('admin.businesses.opening.show', $business))->assertOk();
+
+    // A figure found later still goes in as a correction.
+    $this->post(route('admin.businesses.opening.correct', $business), [
+        'account' => AccountCode::Cash->value, 'amount' => '500', 'reason' => 'Cash left out at the start.',
+    ])->assertSessionHasNoErrors();
+
+    expect(app(BalanceService::class)->asAt($business->fresh(), AccountCode::Cash)->toDecimal())->toBe('500.00');
 });
 
 it('allows only one opening balance per business', function () {

@@ -52,7 +52,23 @@
                                 @php($gone = (int) ($back[$line->id] ?? 0))
                                 @php($left = $line->pieces() - $gone)
                                 <tr>
-                                    <td class="px-4 py-2 font-medium text-gray-900 sm:px-6">{{ $line->name }}</td>
+                                    <td class="px-4 py-2 font-medium text-gray-900 sm:px-6">
+                                        {{ $line->name }}
+                                        {{-- Sold out of more than one batch: which of them came back. --}}
+                                        @php($out = $batches[$line->id] ?? [])
+                                        @if ($left > 0 && count($out) > 1)
+                                            <label class="mt-1 block text-xs font-normal text-gray-500">
+                                                Batch returned
+                                                <select name="items[{{ $i }}][batch]" class="ml-1 rounded-md border-gray-300 py-0.5 pl-2 pr-7 text-xs shadow-sm focus:border-emerald-600 focus:ring-emerald-600">
+                                                    @foreach (array_reverse($out) as $part)
+                                                        <option value="{{ $part['key'] }}" @selected(old("items.$i.batch") === $part['key'])>
+                                                            {{ $part['batch_no'] ?? 'No batch number' }}{{ $part['expires_on'] ? ' · '.$part['expires_on']->format('M Y') : '' }}
+                                                        </option>
+                                                    @endforeach
+                                                </select>
+                                            </label>
+                                        @endif
+                                    </td>
                                     <td class="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums text-gray-600">{{ $rs($line->unit_price) }}</td>
                                     <td class="whitespace-nowrap px-3 py-2 text-center tabular-nums text-gray-600">{{ $line->quantityLabel() }}</td>
                                     <td class="whitespace-nowrap px-3 py-2 text-center tabular-nums text-gray-600">

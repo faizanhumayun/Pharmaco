@@ -10,7 +10,7 @@ use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
 /**
- * Seeds the permission registry and the two business roles.
+ * Seeds the permission registry and the business roles.
  *
  * Idempotent, so it can run again after new permissions are added in a later
  * phase without disturbing existing assignments.

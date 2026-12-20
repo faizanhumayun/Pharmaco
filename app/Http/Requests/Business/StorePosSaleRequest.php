@@ -20,6 +20,10 @@ class StorePosSaleRequest extends FormRequest
             'items.*.quantity' => ['required', 'integer', 'min:0', 'max:100000'],
             // Pieces out of an opened pack, where the product allows it.
             'items.*.loose' => ['nullable', 'integer', 'min:0', 'max:100000'],
+            // The batch the counter chose, by its key; the till's own choice when left out.
+            'items.*.batch' => ['nullable', 'string', 'max:120'],
+            // Which price, where its batches sell at more than one.
+            'items.*.price_key' => ['nullable', 'string', 'max:60'],
             // One of this business's payment methods; empty is cash.
             'via' => ['nullable', 'integer'],
             'items.*.unit_price' => ['required', 'string', 'regex:/^\d+(\.\d{1,2})?$/'],

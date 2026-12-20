@@ -13,9 +13,9 @@ class StoreExpenseRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        // Taking money out is the owner's to record, not an operator's.
+        // Taking money out is the owner's to record, nobody else's.
         if ($this->input('kind') === 'withdrawal') {
-            return $this->user()->can('viewLedger', $this->route('business'));
+            return $this->user()->can('recordOwnerEquity', $this->route('business'));
         }
 
         return $this->user()->can('create', [DailyEntry::class, $this->route('business')]);

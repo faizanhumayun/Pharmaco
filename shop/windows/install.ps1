@@ -7,6 +7,10 @@
   It puts everything in C:\Pharmaco, creates the database as a Windows service,
   and sets the application to start by itself whenever this computer is on.
   Run it again from a newer kit to update: the books and the settings are kept.
+
+  The same script is in both Windows kits: the ordinary one (64-bit) and the
+  one for 32-bit Windows 7. Windows 7 has PowerShell 2, so nothing newer than
+  that may be used here outside an "if (-not $Windows7)".
 #>
 
 $ErrorActionPreference = 'Stop'
@@ -34,9 +38,53 @@ function Run($exe, [string[]]$arguments) {
 # Windows' own tools, where failing is fine (the thing was simply not there).
 function Quietly($command) { cmd /c "$command >nul 2>&1" | Out-Null }
 
+# A MariaDB program: the older one in the Windows 7 kit has only the old names.
+function MariaTool($name, $oldName) {
+    if (Test-Path "$Maria\$name.exe") { "$Maria\$name.exe" } else { "$Maria\$oldName.exe" }
+}
+
+# Which kit this is, and what it is being installed on.
+$Kit32    = Test-Path "$Kit\runtime\vc_redist.x86.exe"
+$Is64     = ($env:PROCESSOR_ARCHITECTURE -ne 'x86') -or [bool]$env:PROCESSOR_ARCHITEW6432
+$Os       = [Environment]::OSVersion
+$Windows7 = $Os.Version -lt [Version]'6.2'
+
+# Windows 7 has no PowerShell commands for scheduled tasks, so there the task
+# is described in a file and handed to Windows' own schtasks.
+function Register-OldTask($name, $program, $triggers, $settings) {
+    $file = "$Target\task.xml"
+    Set-Content -Path $file -Encoding Unicode -Value @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers>$triggers</Triggers>
+  <Principals>
+    <Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    $settings
+  </Settings>
+  <Actions Context="Author"><Exec><Command>$program</Command></Exec></Actions>
+</Task>
+"@
+    Run 'schtasks.exe' @('/Create', '/F', '/TN', $name, '/XML', $file)
+    Remove-Item $file -Force
+}
+
 try {
     if (-not (Test-Path "$Kit\app\artisan") -or -not (Test-Path "$Kit\runtime\php\php.exe")) {
         throw "The 'app' and 'runtime' folders must be beside this installer. Unzip the whole kit first, then run it from there."
+    }
+
+    # Said before anything is changed, rather than by a program failing to start.
+    if (-not $Kit32 -and (-not $Is64 -or $Windows7)) {
+        throw 'This kit is for 64-bit Windows 10 and 11, and this computer has an older or 32-bit Windows. Use the other kit instead: pharmaco-shop-windows7-32bit.zip'
+    }
+    if ($Os.Version -lt [Version]'6.1' -or ($Windows7 -and $Os.ServicePack -notmatch 'Service Pack 1')) {
+        throw 'Pharmaco needs Windows 7 with Service Pack 1, or newer. Install Service Pack 1 from Windows Update, then run this again.'
     }
 
     $Updating = Test-Path "$Target\app\.env"
@@ -53,10 +101,21 @@ try {
     Get-Process php -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Target\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
 
     Say 'Installing the Microsoft runtime that PHP needs'
-    Start-Process "$Kit\runtime\vc_redist.x64.exe" -ArgumentList '/install', '/quiet', '/norestart' -Wait
+    $Redist = $(if ($Kit32) { 'vc_redist.x86.exe' } else { 'vc_redist.x64.exe' })
+    $setup = Start-Process "$Kit\runtime\$Redist" -ArgumentList '/install', '/quiet', '/norestart' -Wait -PassThru
+    # 1638: a newer one is already here. 3010 and 1641: done, after a restart.
+    if (@(0, 1638, 1641, 3010) -notcontains $setup.ExitCode) {
+        throw "The Microsoft runtime could not be installed (code $($setup.ExitCode)). Restart this computer, install any waiting Windows updates, then run this again."
+    }
 
     Say 'Copying files'
     New-Item -ItemType Directory -Force -Path $Target, "$Target\logs" | Out-Null
+
+    # No database service means an earlier attempt stopped before there were any
+    # books. The programs it left may be from the wrong kit, so they are replaced.
+    if ((Test-Path "$Target\runtime") -and -not (Get-Service -Name $Service -ErrorAction SilentlyContinue)) {
+        Remove-Item "$Target\runtime" -Recurse -Force
+    }
 
     if (-not (Test-Path $Php)) {
         robocopy "$Kit\runtime" "$Target\runtime" /E /NFL /NDL /NJH /NJS /NP | Out-Null
@@ -80,6 +139,8 @@ try {
     Copy-Item "$Kit\runtime\cacert.pem" "$Target\runtime\cacert.pem" -Force
 
     # PHP's settings: the extensions the application uses, and room for uploads.
+    # A 32-bit program has far less room for the code kept ready in memory.
+    $Opcache = $(if ($Kit32) { 96 } else { 192 })
     $ini = Get-Content "$Target\runtime\php\php.ini-production"
     $ini += @(
         '', '; --- added by the Pharmaco installer ---',
@@ -91,7 +152,7 @@ try {
         # Keeps the application's code ready in memory instead of reading and
         # preparing every file again for every page: the difference between a
         # page in seconds and a page at once.
-        'zend_extension=opcache', 'opcache.enable=1', 'opcache.enable_cli=0', 'opcache.memory_consumption=192',
+        'zend_extension=opcache', 'opcache.enable=1', 'opcache.enable_cli=0', "opcache.memory_consumption=$Opcache",
         'opcache.interned_strings_buffer=16', 'opcache.max_accelerated_files=20000', 'opcache.revalidate_freq=60',
         'realpath_cache_size=4096K', 'realpath_cache_ttl=600'
     )
@@ -101,7 +162,7 @@ try {
     if (-not (Get-Service -Name $Service -ErrorAction SilentlyContinue)) {
         Say 'Creating the database'
         $DbPassword = -join ((48..57) + (97..122) | Get-Random -Count 24 | ForEach-Object { [char]$_ })
-        Run "$Maria\mariadb-install-db.exe" @("--datadir=$Target\data", "--service=$Service", "--port=$DbPort", "--password=$DbPassword")
+        Run (MariaTool 'mariadb-install-db' 'mysql_install_db') @("--datadir=$Target\data", "--service=$Service", "--port=$DbPort", "--password=$DbPassword")
     } elseif ($Updating) {
         $line = Get-Content "$Target\app\.env" | Where-Object { $_ -match '^DB_PASSWORD=' } | Select-Object -First 1
         $DbPassword = ($line -replace '^DB_PASSWORD=', '').Trim('"')
@@ -113,13 +174,14 @@ try {
 
     $ready = $false
     foreach ($try in 1..30) {
-        & "$Maria\mariadb-admin.exe" -u root "-p$DbPassword" -h 127.0.0.1 -P $DbPort ping 2>&1 | Out-Null
+        # Through cmd: PowerShell would take "not ready yet" for a failure and stop.
+        Quietly "$(MariaTool 'mariadb-admin' 'mysqladmin') -u root -p$DbPassword -h 127.0.0.1 -P $DbPort ping"
         if ($LASTEXITCODE -eq 0) { $ready = $true; break }
         Start-Sleep -Seconds 1
     }
     if (-not $ready) { throw 'The database did not start.' }
 
-    Run "$Maria\mariadb.exe" @('-u', 'root', "-p$DbPassword", '-h', '127.0.0.1', '-P', "$DbPort", '-e', "CREATE DATABASE IF NOT EXISTS $DbName CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
+    Run (MariaTool 'mariadb' 'mysql') @('-u', 'root', "-p$DbPassword", '-h', '127.0.0.1', '-P', "$DbPort", '-e', "CREATE DATABASE IF NOT EXISTS $DbName CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
 
     # --- the application's settings -----------------------------------------
     Set-Location "$Target\app"
@@ -178,6 +240,20 @@ try {
         "netstat -ano | findstr /c:`":$Port `" | findstr LISTENING >nul || schtasks /run /tn `"Pharmaco Server`" >nul 2>&1",
         "`"$Php`" artisan schedule:run >> `"$Target\logs\scheduler.log`" 2>&1")
 
+    if ($Windows7) {
+        # The same two tasks, port and settings as below, the Windows 7 way.
+        Register-OldTask 'Pharmaco Server' "$Target\run-server.bat" `
+            '<BootTrigger><Enabled>true</Enabled></BootTrigger><LogonTrigger><Enabled>true</Enabled></LogonTrigger>' `
+            '<RestartOnFailure><Interval>PT1M</Interval><Count>255</Count></RestartOnFailure><ExecutionTimeLimit>PT0S</ExecutionTimeLimit>'
+        $start = (Get-Date).ToString('s')
+        Register-OldTask 'Pharmaco Scheduler' "$Target\run-scheduler.bat" `
+            "<TimeTrigger><Repetition><Interval>PT1M</Interval></Repetition><StartBoundary>$start</StartBoundary><Enabled>true</Enabled></TimeTrigger>" `
+            '<ExecutionTimeLimit>PT30M</ExecutionTimeLimit>'
+        Run 'schtasks.exe' @('/Run', '/TN', 'Pharmaco Server')
+
+        Quietly 'netsh advfirewall firewall delete rule name=Pharmaco'
+        Run 'netsh.exe' @('advfirewall', 'firewall', 'add', 'rule', 'name=Pharmaco', 'dir=in', 'action=allow', 'protocol=TCP', "localport=$Port")
+    } else {
     # Never stopped for running too long, and started again if it ever stops.
     $always = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
         -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
@@ -198,6 +274,7 @@ try {
     # Other computers in the shop reach it over the network.
     Get-NetFirewallRule -DisplayName 'Pharmaco' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     New-NetFirewallRule -DisplayName 'Pharmaco' -Direction Inbound -Protocol TCP -LocalPort $Port -Action Allow | Out-Null
+    }
 
     # --- Pharmaco as an application of its own --------------------------------
     # The shortcuts open Pharmaco in a window of its own: the browser in app
@@ -256,13 +333,18 @@ try {
         Copy-Item "$Desktop\Pharmaco.url" "$StartMenu\Pharmaco.url" -Force
     }
 
-    $addresses = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-        Where-Object { $_.IPAddress -notmatch '^(127\.|169\.254\.)' } | ForEach-Object { "http://$($_.IPAddress):$Port" }
+    $found = $(if ($Windows7) {
+        Get-WmiObject Win32_NetworkAdapterConfiguration -Filter 'IPEnabled=TRUE' | ForEach-Object { $_.IPAddress }
+    } else {
+        Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { $_.IPAddress }
+    })
+    $addresses = @($found | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' -and $_ -notmatch '^(127\.|169\.254\.)' } | ForEach-Object { "http://${_}:$Port" })
 
     Start-Sleep -Seconds 4
 
     Write-Host "`nPharmaco is $(if ($Updating) { 'updated' } else { 'installed' })." -ForegroundColor Green
     Write-Host "  To open it:             the Pharmaco icon on the desktop or in the Start menu (it opens in its own window)"
+    if (-not $Browser) { Write-Host "  Install Google Chrome, then run this installer again: Internet Explorer cannot show Pharmaco." -ForegroundColor Yellow }
     if ($Browser) { Write-Host "  At the counter:         the Pharmaco Till icon prints slips with no preview; make the slip printer the default printer." }
     Write-Host "  On this computer:       $Address   (http://localhost:$Port works too)"
     Write-Host "  From other computers:   $($addresses -join '   or   ')"

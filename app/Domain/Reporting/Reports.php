@@ -327,7 +327,7 @@ class Reports
     {
         $rows = $this->deliveries($business, $from, $to)->map(function (Order $order) use ($business) {
             $value = $order->receivedTotal();
-            $paid = $order->purchaseLine?->paid ?? Money::zero();
+            $paid = $order->purchaseLine?->settled() ?? Money::zero();
 
             return [
                 'date' => $order->received_at->timezone($business->timezone)->format('d M Y'),

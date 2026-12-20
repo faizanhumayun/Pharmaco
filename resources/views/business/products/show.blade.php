@@ -1,3 +1,4 @@
+@php($seesCost = auth()->user()->can('viewCosts', $business))
 {{--
     One product, on one screen.
 
@@ -38,16 +39,16 @@
         <div class="space-y-4 xl:grid xl:min-h-0 xl:flex-1 xl:grid-cols-3 xl:grid-rows-[minmax(0,1fr)] xl:gap-4 xl:space-y-0">
             <div class="space-y-4 xl:col-span-2 xl:flex xl:min-h-0 xl:flex-col xl:gap-4 xl:space-y-0">
                 {{-- Which batches the stock on the shelf is made of. Worked out,
-                     not stored: what came in, oldest expiry first, less what
-                     has gone out. Only batches that arrived with a date. --}}
+                     not stored: what came in on each batch, less what was
+                     sold from it. Only batches that arrived with a date. --}}
                 @if ($batches->isNotEmpty())
                     <x-panel title="Batches in stock" class="xl:shrink-0"
-                             description="Stock in hand, by batch. The oldest expiry is sold first.">
+                             description="Stock in hand, by batch. The earliest expiry that has not passed is sold first.">
                         <div class="max-h-48 overflow-auto">
                             <table class="min-w-full divide-y divide-gray-200 text-sm">
                                 <thead class="sticky top-0 bg-gray-50">
                                     <tr>
-                                        @foreach ([['Batch','left'],['Expires','left'],['In stock','right'],['At cost','right'],['','right']] as [$h,$align])
+                                        @foreach ([['Batch','left'],['Expires','left'],['In stock','right'],['MRP','right'],...($seesCost ? [['At cost','right']] : []),['','right']] as [$h,$align])
                                             <th class="whitespace-nowrap px-3 py-2 text-xs font-semibold uppercase tracking-wide text-gray-500 text-{{ $align }} {{ $loop->first ? 'sm:px-6' : '' }} {{ $loop->last ? 'sm:px-6' : '' }}">{{ $h }}</th>
                                         @endforeach
                                     </tr>
@@ -58,7 +59,8 @@
                                             <td class="whitespace-nowrap px-3 py-2 font-mono text-gray-900 sm:px-6">{{ $batch['batch_no'] ?: '—' }}</td>
                                             <td class="whitespace-nowrap px-3 py-2 text-gray-900">{{ $batch['expires_on']->format('M Y') }}</td>
                                             <td class="whitespace-nowrap px-3 py-2 text-right text-gray-900">{{ $product->stockLabel($batch['packs'], $batch['loose']) }}</td>
-                                            <td class="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums text-gray-900">{{ $batch['value']->format() }}</td>
+                                            <td @class(['whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums text-gray-900', 'font-semibold' => $batch['mrp'] !== null && ! ($product->mrp?->equals($batch['mrp']) ?? false)])>{{ ($batch['mrp'] ?? $product->mrp)?->format() ?? '—' }}</td>
+                                            @if ($seesCost) <td class="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums text-gray-900">{{ $batch['value']->format() }}</td> @endif
                                             <td class="whitespace-nowrap px-3 py-2 text-right sm:px-6">
                                                 @if ($batch['state'] === 'expired')
                                                     <x-badge classes="bg-red-600 text-white ring-red-700/20">Expired</x-badge>
@@ -84,7 +86,7 @@
                         <table class="min-w-full divide-y divide-gray-200 text-sm">
                             <thead class="sticky top-0 z-10 bg-gray-50">
                                 <tr>
-                                    @foreach ([['Date','left'],['MRP','right'],...($business->sellsAtMrp() ? [] : [['Trade price','right']]),['Purchase rate','right'],['Carton','right'],['Source','left']] as [$heading,$align])
+                                    @foreach ([['Date','left'],['MRP','right'],...($business->sellsAtMrp() ? [] : [['Trade price','right']]),...($seesCost ? [['Purchase rate','right']] : []),['Carton','right'],['Source','left']] as [$heading,$align])
                                         <th class="whitespace-nowrap px-3 py-2 text-xs font-semibold uppercase tracking-wide text-gray-500 text-{{ $align }} {{ $loop->first ? 'sm:px-6' : '' }}">{{ $heading }}</th>
                                     @endforeach
                                 </tr>
@@ -102,10 +104,12 @@
                                         @unless ($business->sellsAtMrp())
                                             <td class="px-3 py-2 text-right font-mono tabular-nums text-gray-700">{{ $price->trade_price?->format() ?? '—' }}</td>
                                         @endunless
-                                        <td class="px-3 py-2 text-right font-mono tabular-nums font-semibold text-gray-900">{{ $price->purchase_rate?->format() ?? '—' }}</td>
+                                        @if ($seesCost) <td class="px-3 py-2 text-right font-mono tabular-nums font-semibold text-gray-900">{{ $price->purchase_rate?->format() ?? '—' }}</td> @endif
                                         <td class="px-3 py-2 text-right font-mono tabular-nums text-gray-600">{{ $price->case_size ?? '—' }}</td>
                                         <td class="px-3 py-2 text-xs text-gray-500">
-                                            @if ($price->import)
+                                            @if ($price->import && ! $seesCost)
+                                                Price list
+                                            @elseif ($price->import)
                                                 <a href="{{ route('businesses.companies.imports.show', [$business, $product->company_id, $price->import]) }}"
                                                    class="text-emerald-700 hover:text-emerald-800">{{ $price->import->original_filename }}</a>
                                                 <span class="text-gray-500">({{ $price->import->company?->name ?? $product->company?->name }})</span>
@@ -209,7 +213,7 @@
                     'Pack size' => $product->pack_size,
                     'Pack type' => $product->packType()?->label() ?? $product->pack_type,
                     'Carton size' => $product->case_size ? $product->case_size . ' packs per carton' : null,
-                    'Cost of a full carton' => $product->caseCost()?->format(true),
+                    'Cost of a full carton' => ! $seesCost ? null : $product->caseCost()?->format(true),
                     'Reorder level' => $product->reorder_level > 0 ? number_format($product->reorder_level) . ' ' . $business->unit()->many() : 'Not set',
                     'Sold loose' => $product->sellsLoose() ? $product->units_per_pack . ' pieces in one ' . $business->unit()->one() : 'No. Sold whole only',
                     'Price date' => $product->priced_on?->format('j M Y'),
@@ -250,7 +254,7 @@
                                         @else
                                             <span class="truncate text-sm font-semibold text-gray-900">{{ $supplier['company']->name }}</span>
                                         @endif
-                                        @if ($supplier['best'])
+                                        @if ($seesCost && $supplier['best'])
                                             <x-badge classes="bg-emerald-50 text-emerald-800 ring-emerald-600/20">Best rate</x-badge>
                                         @endif
                                     </p>
@@ -266,7 +270,7 @@
                                     </p>
                                 </div>
                                 <p class="shrink-0 text-right font-mono text-sm font-semibold text-gray-900">
-                                    {{ $supplier['rate']?->format() ?? '—' }}
+                                    @if ($seesCost) {{ $supplier['rate']?->format() ?? '—' }} @endif
                                 </p>
                             </div>
                         @empty
@@ -285,10 +289,10 @@
                         'MRP' => [$product->mrp?->format() ?? '—', null],
                         // A pharmacy sells at the MRP; only a distributor has a trade price.
                         'Trade price' => $business->sellsAtMrp() ? null : [$product->trade_price?->format() ?? '—', null],
-                        'Purchase rate' => [$product->purchase_rate?->format() ?? '—', null],
-                        'Margin per pack' => [$margin?->format() ?? '—', $product->marginPercent($business) ? $product->marginPercent($business) . ($business->sellsAtMrp() ? '% of MRP' : '% of trade price') : null],
+                        'Purchase rate' => ! $seesCost ? null : [$product->purchase_rate?->format() ?? '—', null],
+                        'Margin per pack' => ! $seesCost ? null : [$margin?->format() ?? '—', $product->marginPercent($business) ? $product->marginPercent($business) . ($business->sellsAtMrp() ? '% of MRP' : '% of trade price') : null],
                         'In stock' => [$product->stockLabel($onHand, $looseOnHand), implode(' · ', array_filter([$product->pack_size ? 'Pack ' . $product->pack_size : null, $product->case_size ? number_format($onHand / $product->case_size, 1) . ' cartons' : null])) ?: null],
-                        'Value at cost' => [$product->purchase_rate ? $product->purchase_rate->times($onHand)->format() : '—', 'At the current rate'],
+                        'Value at cost' => ! $seesCost ? null : [$product->purchase_rate ? $product->purchase_rate->times($onHand)->format() : '—', 'At the current rate'],
                     ]))
                     <dl class="grid grid-cols-2 gap-px border-b border-gray-200 bg-gray-100">
                         @foreach ($figures as $label => [$value, $hint])
@@ -325,6 +329,7 @@
                                 </p>
                                 <ul class="mt-1 space-y-0.5">
                                     @foreach ($change->properties['after'] ?? [] as $field => $to)
+                                        @continue (! $seesCost && $field === 'purchase_rate')
                                         <li>
                                             <span class="font-medium text-gray-900">{{ Str::headline($field) }}</span>:
                                             <span class="font-mono text-xs text-gray-500">{{ ($change->properties['before'][$field] ?? '') === '' ? '—' : $change->properties['before'][$field] }}</span>

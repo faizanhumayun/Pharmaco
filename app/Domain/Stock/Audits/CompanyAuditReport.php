@@ -119,7 +119,9 @@ class CompanyAuditReport
         $found = Money::sum($counted->pluck('counted_value'));
         $change = $found->minus($records);
 
-        $ids = $rows->pluck('product.id')->all();
+        // Once counting is finished the report is about what was counted; the
+        // rest is not found yet, and kept on its own list.
+        $ids = ($audit->isCounting() ? $rows : $counted)->pluck('product.id')->all();
         $till = $this->till($audit->business, $ids, $audit->period_from?->toDateString(), $audit->business_date->toDateString());
 
         $shortMrp = Money::sum($short->pluck('diff_mrp'))->absolute();

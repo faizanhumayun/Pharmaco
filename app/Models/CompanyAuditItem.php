@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Casts\MoneyCast;
 use App\Support\Concerns\BelongsToBusiness;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -22,6 +23,19 @@ class CompanyAuditItem extends Model
             'unit_cost' => MoneyCast::class,
             'mrp' => MoneyCast::class,
         ];
+    }
+
+    /**
+     * Lines an open audit has a claim on: still being counted, or counted and
+     * waiting for the owner. One left uncounted when counting finished is not
+     * found yet, and may be counted on whichever rack it turns up.
+     */
+    public function scopeClaimed(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $q) => $q
+            ->whereHas('audit', fn ($a) => $a->where('status', CompanyAudit::COUNTING))
+            ->orWhere(fn (Builder $w) => $w->whereNotNull('stock_count_id')
+                ->whereHas('audit', fn ($a) => $a->where('status', CompanyAudit::SUBMITTED))));
     }
 
     public function audit(): BelongsTo

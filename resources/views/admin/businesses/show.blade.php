@@ -18,6 +18,12 @@
                    class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
                     Open workspace ↗
                 </a>
+                @can('correctFigures', $business)
+                    <a href="{{ route('admin.businesses.correct-figures', $business) }}"
+                       class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                        Correct figures
+                    </a>
+                @endcan
                 <a href="{{ route('admin.businesses.import.create', $business) }}"
                    class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
                     Import from old POS

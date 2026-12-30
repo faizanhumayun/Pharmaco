@@ -52,8 +52,7 @@ class StartCompanyAudit
         // of one product would each apply its difference when approved.
         $elsewhere = CompanyAuditItem::query()
             ->whereIn('company_product_id', $products->pluck('id'))
-            ->whereHas('audit', fn ($q) => $q->where('business_id', $business->id)
-                ->whereIn('status', [CompanyAudit::COUNTING, CompanyAudit::SUBMITTED]))
+            ->claimed()
             ->pluck('company_product_id')
             ->flip();
 

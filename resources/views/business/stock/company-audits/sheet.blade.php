@@ -40,7 +40,7 @@
                     @csrf
                     <button class="rounded-md bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-40"
                             :disabled="totals.counted === 0"
-                            :title="totals.counted < totals.products ? `${totals.products - totals.counted} not counted yet. They will show as not counted on the report.` : ''">
+                            :title="totals.counted < totals.products ? `${totals.products - totals.counted} not counted yet. The report leaves them out; those with stock go on the Not found yet list.` : ''">
                         Finish and see report
                     </button>
                 </form>
@@ -104,7 +104,7 @@
                         <span class="font-mono font-semibold tabular-nums text-gray-900"><span x-text="totals.counted"></span> / <span x-text="totals.products"></span></span>
                     </p>
                     <div class="mt-1.5 h-1.5 rounded-full bg-gray-100"><div class="h-1.5 rounded-full bg-emerald-700" :style="`width: ${totals.products ? Math.round(totals.counted / totals.products * 100) : 0}%`"></div></div>
-                    <p class="mt-2 text-xs text-gray-500">↑ ↓ to move · Enter to count the line · Esc to close</p>
+                    <p class="mt-2 text-xs text-gray-500">F2 to search · ↑ ↓ to move · Enter to count the line · Esc to close</p>
                 </div>
             </div>
             </div>
@@ -170,9 +170,13 @@
             {{-- The same bar as every list, answered in the page: the sheet is all here. --}}
             <div class="mb-3 flex flex-wrap items-end gap-3 rounded-md border border-line bg-white px-4 py-3">
                 <div class="min-w-[11rem] flex-1">
-                    <x-input-label for="find" value="Product" />
+                    <x-input-label for="find" value="Product (F2)" />
+                    {{-- ↑ ↓ and Enter work from here too: search, then count, hands on the keys. --}}
                     <input id="find" type="search" x-model="find" placeholder="Search the sheet" x-ref="find"
-                           class="mt-1 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-emerald-600 focus:ring-emerald-600">
+                           x-on:keydown.arrow-down.prevent.stop="moveTo(cursor + 1)"
+                           x-on:keydown.arrow-up.prevent.stop="moveTo(cursor - 1)"
+                           x-on:keydown.enter.prevent.stop="shown()[cursor] && edit(shown()[cursor])"
+                           class="mt-1 scroll-mt-32 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-emerald-600 focus:ring-emerald-600">
                 </div>
                 <button type="button" x-show="find !== ''" x-cloak x-on:click="find = ''"
                         class="inline-flex items-center gap-1.5 rounded-md border border-gray-900 bg-white px-4 py-2 text-sm font-semibold text-gray-900 hover:bg-gray-100">
@@ -204,6 +208,9 @@
                                 class="rounded-md border border-emerald-700 bg-white px-3 py-1.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-50">+ Add a new product</button>
                         <button type="button" x-on:click="adding = false" class="text-sm text-gray-500 hover:text-gray-800">Close</button>
                     </div>
+                    <p class="mt-2 text-xs text-gray-500" x-show="addQuery.trim() === '' && addMatches().length">
+                        Not found yet on their own company's rack. If one of them is here, pick it.
+                    </p>
                     <ul class="mt-2 max-h-64 divide-y divide-gray-100 overflow-y-auto rounded-md border border-gray-100" x-show="addMatches().length">
                         <template x-for="(p, k) in addMatches()" :key="p.id">
                             <li>
@@ -216,8 +223,10 @@
                                         <span class="ml-1 text-xs text-gray-400" x-show="! p.active">inactive</span>
                                         <span class="ml-1 rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-600/20"
                                               x-show="p.company" x-text="`Listed under ${p.company}`"></span>
+                                        <span class="ml-1 rounded bg-sky-50 px-1.5 py-0.5 text-xs font-medium text-sky-800 ring-1 ring-inset ring-sky-600/20"
+                                              x-show="p.not_found">Not found yet</span>
                                     </span>
-                                    <span class="text-xs text-gray-500">0 in records · add and count</span>
+                                    <span class="text-xs text-gray-500" x-text="`${p.held ?? '0'} in records · add and count`"></span>
                                 </button>
                             </li>
                         </template>
@@ -255,7 +264,7 @@
                                         <span class="font-medium text-gray-900" x-text="row.name"></span>
                                         <span class="ml-1 rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-600/20"
                                               x-show="row.company" x-cloak x-text="`Listed under ${row.company}`"
-                                              title="Found on this rack, but its product is listed under another company. It is counted here and stays listed there."></span>
+                                              title="Found on this rack, but its product is listed under another company. It is counted here and stays listed there, unless you choose Wrong company while counting it."></span>
                                         <span class="block text-xs text-gray-500">
                                             <span x-show="! noPack(row.pack_raw)" x-text="row.pack"></span>
                                             <span x-show="noPack(row.pack_raw)" class="font-semibold text-amber-700" title="No pack size: enter it in Different">Pack 0</span>
@@ -309,7 +318,8 @@
                                             <button type="button" x-on:click="edit(row)" :disabled="row.busy"
                                                     class="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
                                                     x-text="row.counted ? 'Change' : 'Different'"></button>
-                                            {{-- None of it on the rack: counted as nothing, every batch. --}}
+                                            {{-- None of it on the rack: counted as nothing, every batch. A line put
+                                                 on by hand and not yet counted only comes off the sheet. --}}
                                             <button type="button" x-show="(hasStock(row) && ! (row.counted && row.diff === 0)) || emptyLine(row)" x-on:click="rows.forEach(r => r.confirmDelete = false); row.confirmDelete = true" :disabled="row.busy"
                                                     class="rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50">Delete</button>
                                         </span>
@@ -324,7 +334,7 @@
                                             {{-- Nothing in the records and nothing counted: off the sheet, nothing to book. --}}
                                             <template x-if="emptyLine(row)">
                                                 <span class="inline-flex items-center gap-2">
-                                                    <span class="text-xs text-gray-700">No stock in records. Take it off this sheet?</span>
+                                                    <span class="text-xs text-gray-700" x-text="row.company ? `Take it off this sheet? Its stock stays under ${row.company}.` : 'No stock in records. Take it off this sheet?'"></span>
                                                     <button type="button" x-on:click="row.confirmDelete = false; removeLine(row)" :disabled="row.busy"
                                                             class="rounded-md bg-red-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50">Remove</button>
                                                 </span>
@@ -379,6 +389,27 @@
                                                     <span x-show="! canEditProducts">Only someone who may edit products can change the pack size and prices.</span>
                                                 </p>
                                             </div>
+                                            {{-- Another company's product on this rack: put here by mistake, or
+                                                 listed under the wrong company. Only the second changes the catalogue. --}}
+                                            <template x-if="row.company">
+                                                <fieldset class="mb-3 border-b border-gray-100 pb-3">
+                                                    <legend class="text-sm font-medium text-gray-900">Why is it on this rack?</legend>
+                                                    <div class="mt-1.5 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+                                                        <label class="flex items-start gap-2">
+                                                            <input type="radio" :name="`belongs-${row.id}`" :checked="! row.draftMove" x-on:change="row.draftMove = false"
+                                                                   class="mt-0.5 border-gray-300 text-emerald-700 focus:ring-emerald-600">
+                                                            <span><span class="font-medium text-gray-900">Wrong rack</span>
+                                                                <span class="block text-xs text-gray-500" x-text="`Stays under ${row.company}. Put the goods back on its rack.`"></span></span>
+                                                        </label>
+                                                        <label class="flex items-start gap-2" :class="canEditProducts ? '' : 'opacity-50'">
+                                                            <input type="radio" :name="`belongs-${row.id}`" :checked="row.draftMove" x-on:change="row.draftMove = true" :disabled="! canEditProducts"
+                                                                   class="mt-0.5 border-gray-300 text-emerald-700 focus:ring-emerald-600">
+                                                            <span><span class="font-medium text-gray-900">Wrong company</span>
+                                                                <span class="block text-xs text-gray-500">Move it to {{ $audit->company->name }} when this line is saved.</span></span>
+                                                        </label>
+                                                    </div>
+                                                </fieldset>
+                                            </template>
                                             <table class="min-w-full text-sm">
                                                 <thead>
                                                     <tr class="text-left text-[11px] uppercase tracking-wide text-gray-500">
@@ -512,15 +543,19 @@
                     addError: null,
                     openAdd() {
                         this.adding = true;
-                        this.addQuery = '';
+                        // What was searched on the sheet and not there is what
+                        // is being looked for: carried over, ready to type over.
+                        this.addQuery = this.find.trim();
                         this.addError = null;
                         this.addCursor = 0;
-                        this.$nextTick(() => this.$refs.addFind.focus());
+                        this.$nextTick(() => { this.$refs.addFind.focus(); this.$refs.addFind.select(); });
                     },
                     addMatches() {
                         const q = this.addQuery.trim().toLowerCase();
-                        if (q === '') return [];
-                        return this.catalogue.filter(p => p.name.toLowerCase().includes(q) || String(p.code || '').toLowerCase().includes(q)).slice(0, 20);
+                        // Nothing typed: what other racks were short of, likeliest to be here.
+                        if (q === '') return this.catalogue.filter(p => p.not_found).slice(0, 50);
+                        const found = this.catalogue.filter(p => p.name.toLowerCase().includes(q) || String(p.code || '').toLowerCase().includes(q));
+                        return [...found.filter(p => p.not_found), ...found.filter(p => ! p.not_found)].slice(0, 20);
                     },
                     /* Onto the sheet, then straight to counting it: the records
                        hold none, so its window opens on a new batch to type. */
@@ -542,7 +577,7 @@
                             if (! this.rows.some(r => r.id === data.row.id)) {
                                 // At the top, where it was asked for, not at the end of a long list.
                                 this.rows.unshift({ ...data.row, editing: false, confirmDelete: false, busy: false, error: null, lines: [],
-                                                    draftNote: '', draftPack: '', draftName: '', draftStrength: '', draftForm: '' });
+                                                    draftMove: false, draftNote: '', draftPack: '', draftName: '', draftStrength: '', draftForm: '' });
                             }
                             // The line as the page holds it — the watched copy — so
                             // opening its window shows; a plain copy would open unseen.
@@ -551,15 +586,15 @@
                             this.adding = false;
                             this.find = '';
                             this.show = 'todo';
-                            this.$nextTick(() => {
-                                this.edit(row);
-                                document.querySelector(`[data-row="${row.id}"]`)?.scrollIntoView({ block: 'nearest' });
-                            });
+                            // Opened now, not on the next tick: its first field is given
+                            // the keyboard on that tick, once the window is drawn.
+                            this.edit(row);
+                            this.$nextTick(() => document.querySelector(`[data-row="${row.id}"]`)?.scrollIntoView({ block: 'nearest' }));
                         } catch (e) {
                             this.addError = 'The product could not be added. Check the connection and try again.';
                         }
                     },
-                    rows: rows.map(r => ({ ...r, editing: false, confirmDelete: false, busy: false, error: null, lines: [], draftNote: '', draftPack: '', draftName: '', draftStrength: '', draftForm: '' })),
+                    rows: rows.map(r => ({ ...r, editing: false, confirmDelete: false, busy: false, error: null, lines: [], draftMove: false, draftNote: '', draftPack: '', draftName: '', draftStrength: '', draftForm: '' })),
                     totals,
                     byBatch,
                     canEditProducts,
@@ -594,6 +629,12 @@
                     /* ↑ ↓ move along the list, Enter counts the line. Not while
                        typing in a field, and not while a line is open. */
                     onKey(e) {
+                        // F2: to the search, from anywhere on the page.
+                        if (e.key === 'F2') {
+                            e.preventDefault();
+                            this.toSearch();
+                            return;
+                        }
                         if (e.target.closest('input, textarea, select, [contenteditable]')) return;
                         if (this.rows.some(r => r.editing || r.confirmDelete)) return;
                         const list = this.shown();
@@ -605,6 +646,15 @@
                             const row = list[this.cursor];
                             if (row) { e.preventDefault(); this.edit(row); }
                         }
+                    },
+                    // The search, with what is in it selected, so typing replaces it.
+                    // Found by its id, not $refs: called from a line's own Save, that
+                    // line has left the page by now, and $refs are looked up from it.
+                    toSearch() {
+                        // At once: a letter typed straight after F2 belongs in the box.
+                        const box = document.getElementById('find');
+                        box.focus();
+                        box.select();
                     },
                     moveTo(i) {
                         const list = this.shown();
@@ -634,6 +684,7 @@
                         if (at >= 0) this.cursor = at;
                         // One line open at a time: opening this one closes the other.
                         this.rows.forEach(r => { r.confirmDelete = false; if (r !== row) r.editing = false; });
+                        row.draftMove = false;
                         row.draftNote = row.note || '';
                         // "Nos" is no pack size: shown as 0, to be filled in.
                         row.draftPack = this.noPack(row.pack_raw) ? '0' : row.pack_raw;
@@ -712,9 +763,10 @@
                             document.querySelector(`[data-editor="${row.id}"] [data-save]`)?.focus();
                         }
                     },
-                    // Nothing in the records and not yet counted: a line that can simply go.
+                    // Not yet counted, and nothing in the records or another company's
+                    // product put on by hand: a line that can simply go.
                     emptyLine(row) {
-                        return ! row.counted && row.now_packs === 0 && row.now_loose === 0;
+                        return ! row.counted && (Boolean(row.company) || (row.now_packs === 0 && row.now_loose === 0));
                     },
                     async removeLine(row) {
                         row.busy = true;
@@ -806,6 +858,7 @@
                             return;
                         }
                         const body = { note: row.draftNote.trim() || null };
+                        if (row.company && row.draftMove) body.move_here = true;
                         const plain = v => String(v ?? '').replace(/,/g, '').trim() || null;
                         // The pack as found on the carton, for whoever may change it. 0 is no pack size.
                         if (this.canEditProducts && ! this.noPack(row.draftPack)) body.pack_size = row.draftPack.trim();
@@ -824,15 +877,18 @@
                             const l = row.lines[0];
                             // Counted as one figure: its prices are the product's.
                             if (this.canEditProducts) { body.purchase_rate = plain(l.rate); body.mrp = plain(l.mrp); }
-                            return this.save(row, { ...body, packs: String(l.packs === '' ? 0 : l.packs), loose: Number(l.loose) || 0 });
+                            return this.save(row, { ...body, packs: String(l.packs === '' ? 0 : l.packs), loose: Number(l.loose) || 0 }, true);
                         }
                         this.save(row, { ...body, batches: row.lines.map(l => ({
                             batch_no: l.batch_no || null, expires_on: l.expires_on || null, is_new: !! l.isNew,
                             packs: String(l.packs === '' ? 0 : l.packs), loose: Number(l.loose) || 0,
                             ...(this.canEditProducts ? { unit_cost: plain(l.rate), mrp: plain(l.mrp) } : {}),
-                        })) });
+                        })) }, true);
                     },
-                    async save(row, body) {
+                    /* thenSearch: the line was typed and saved from its window, so
+                       the next product is looked for. Matches, pressed down the
+                       list, stays where it is. */
+                    async save(row, body, thenSearch = false) {
                         row.busy = true;
                         row.error = null;
                         try {
@@ -855,6 +911,8 @@
                             if (at >= 0 && at === this.cursor) this.moveTo(at + 1);
                             else if (at < 0) this.moveTo(this.cursor);
                             document.activeElement?.blur?.();
+                            // After the next line has been scrolled to, so the search is what shows.
+                            if (thenSearch) this.$nextTick(() => this.toSearch());
                         } catch (e) {
                             row.error = 'This line could not be saved. Check the connection and try again.';
                         } finally {

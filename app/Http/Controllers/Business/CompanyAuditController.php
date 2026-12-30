@@ -7,13 +7,16 @@ use App\Domain\Stock\Audits\Actions\CountAuditItem;
 use App\Domain\Stock\Audits\Actions\DecideCompanyAudit;
 use App\Domain\Stock\Audits\Actions\RemoveAuditItem;
 use App\Domain\Stock\Audits\Actions\StartCompanyAudit;
+use App\Domain\Stock\Audits\Actions\WriteOffNotFound;
 use App\Domain\Stock\Audits\CompanyAuditReport;
 use App\Domain\Stock\Audits\CompanyAuditSchedule;
+use App\Domain\Stock\Audits\NotFoundYet;
 use App\Domain\Stock\StockLedger;
 use App\Enums\DosageForm;
 use App\Exceptions\LedgerException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Business\CountAuditItemRequest;
+use App\Http\Requests\Business\WriteOffNotFoundRequest;
 use App\Models\Business;
 use App\Models\Company;
 use App\Models\CompanyAudit;
@@ -35,7 +38,7 @@ use RuntimeException;
  */
 class CompanyAuditController extends Controller
 {
-    public function index(Request $request, Business $business, CompanyAuditSchedule $schedule, CompanyAuditReport $report, StockLedger $stock): View
+    public function index(Request $request, Business $business, CompanyAuditSchedule $schedule, CompanyAuditReport $report, StockLedger $stock, NotFoundYet $notFound): View
     {
         $this->authorize('verifyStock', $business);
 
@@ -77,6 +80,7 @@ class CompanyAuditController extends Controller
             'chosen' => $chosen,
             'summary' => $summary,
             'search' => $search,
+            'notFound' => $notFound->for($business)->count(),
             'recent' => CompanyAudit::forBusiness($business)
                 ->with(['company', 'starter'])
                 ->latest('id')
@@ -106,8 +110,52 @@ class CompanyAuditController extends Controller
         return redirect()->route('businesses.company-audits.show', [$business, $audit]);
     }
 
+    /** Stock whose company's rack was counted without finding it. */
+    public function notFound(Request $request, Business $business, NotFoundYet $notFound, CompanyAuditSchedule $schedule): View
+    {
+        $this->authorize('verifyStock', $business);
+
+        $all = $notFound->for($business);
+        $search = trim((string) $request->string('q'));
+        $company = $request->integer('company');
+
+        $rows = $all
+            ->when($company, fn ($r) => $r->filter(fn ($x) => $x['product']->company_id === $company))
+            ->when($search !== '', fn ($r) => $r->filter(fn ($x) => str_contains(
+                mb_strtolower($x['product']->label().' '.$x['product']->code), mb_strtolower($search)
+            )));
+
+        $round = $schedule->summary($business);
+
+        return view('business.stock.company-audits.not-found', [
+            'business' => $business,
+            'rows' => $rows->values(),
+            'total' => $all->count(),
+            'value' => Money::sum($rows->pluck('value')),
+            'companies' => $all->map(fn ($r) => $r['product']->company)->unique('id')->sortBy('name')->values(),
+            'company' => $company,
+            'search' => $search,
+            // Racks these goods may still turn up on.
+            'racksLeft' => $round['not_started'] + $round['counting'],
+            'canDecide' => $request->user()->can('configure', $business),
+        ]);
+    }
+
+    /** The owner's decision: found nowhere, so off the books as a loss. */
+    public function writeOff(WriteOffNotFoundRequest $request, Business $business, WriteOffNotFound $action): RedirectResponse
+    {
+        try {
+            $done = $action->handle($business, $request->productIds(), $request->user(), $request->validated('reason'));
+        } catch (RuntimeException|LedgerException $e) {
+            return back()->withErrors(['audit' => $e->getMessage()])->withInput();
+        }
+
+        return redirect()->route('businesses.company-audits.not-found', $business)
+            ->with('status', "{$done} ".str('product')->plural($done).' removed from stock. What you paid for '.($done === 1 ? 'it' : 'them').' is counted as a loss today.');
+    }
+
     /** The sheet while counting; the report once counting has finished. */
-    public function show(Business $business, CompanyAudit $companyAudit, CompanyAuditReport $report): View
+    public function show(Business $business, CompanyAudit $companyAudit, CompanyAuditReport $report, NotFoundYet $notFound, StockLedger $stock): View
     {
         $this->authorize('verifyStock', $business);
         abort_if($companyAudit->business_id !== $business->id, 404);
@@ -116,6 +164,9 @@ class CompanyAuditController extends Controller
         $rows = $report->rows($companyAudit);
 
         if ($companyAudit->isCounting()) {
+            $unfound = $notFound->for($business);
+            $held = $stock->piecesByProduct($business);
+
             return view('business.stock.company-audits.sheet', [
                 'business' => $business,
                 'audit' => $companyAudit,
@@ -139,6 +190,11 @@ class CompanyAuditController extends Controller
                         'active' => (bool) $p->is_active,
                         // Named only when it is not this audit's company.
                         'company' => $p->company_id === $companyAudit->company_id ? null : $p->company?->name,
+                        // What the records hold of it, and whether its own
+                        // rack was counted without finding it.
+                        'held' => ($n = (int) ($held[$p->id] ?? 0)) > 0
+                            ? $p->stockLabel(intdiv($n, max(1, (int) $p->units_per_pack)), $n % max(1, (int) $p->units_per_pack)) : null,
+                        'not_found' => $unfound->has($p->id),
                     ])
                     ->values(),
                 'addUrl' => route('businesses.company-audits.add-item', [$business, $companyAudit]),
@@ -160,9 +216,10 @@ class CompanyAuditController extends Controller
                 ->take(6)
                 ->get()
                 ->map(fn (CompanyAudit $a) => ['audit' => $a, 'change' => $report->change($a)]),
+            'notFound' => $notFound->ofAudit($companyAudit)->count(),
             'canDecide' => request()->user()->can('configure', $business),
             // The report's sections, down its side as in Settings.
-            'section' => in_array(request()->query('section'), ['summary', 'till', 'differences', 'matched', 'uncounted', 'decide'], true)
+            'section' => in_array(request()->query('section'), ['summary', 'till', 'differences', 'matched', 'decide'], true)
                 ? request()->query('section') : 'summary',
         ]);
     }
@@ -178,6 +235,10 @@ class CompanyAuditController extends Controller
         // someone who may change products, else counted against as they are.
         if ($data['product'] !== [] && ! $request->user()->can('editProducts', $business)) {
             $data['product'] = [];
+        }
+
+        if ($data['move_here'] && ! $request->user()->can('editProducts', $business)) {
+            throw ValidationException::withMessages(['count' => 'Only someone who may change products can move one to another company. Choose Wrong rack to count it.']);
         }
 
         try {

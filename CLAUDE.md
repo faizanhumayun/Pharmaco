@@ -265,6 +265,24 @@ off the owner's investment. Deliveries wrongly entered as purchases are moved
 at `opening-stock` (`MoveDeliveriesToInvestment`), through `DayWriter`.
 A delivery's bill is corrected on the day it is on, never on today.
 
+**Correct figures** (back office, App Owner only, `CorrectNetPosition`): what
+cash, receivables and payables really are is typed, and the difference is
+posted as an opening balance correction, per customer or company, against
+`OwnerCorrections` (3200): never the investment, and never Owner Drawings,
+which the month-end draw reads. **Start fresh** (`StartFresh`, same page) makes
+the investment equal today's net position by moving the difference out of that
+same account; no sale, cost or expense is touched, so profit reports stay.
+
+### Company audits: not found yet
+
+A product left uncounted when its company's audit is finished is "not found
+yet" (`NotFoundYet`): derived, never stored, and off by itself once any count
+of it stands. It keeps its stock and can be sold. Found on another rack it is
+counted there, and moved to that company only if whoever counts says so
+(`MoveProductToCompany`). Only `WriteOffNotFound`, the owner's decision, takes
+it off the books. The report lists what was counted and nothing else. A product
+may be counted on one open audit at a time (`CompanyAuditItem::claimed()`).
+
 ### Prices: pharmacy and distributor differ
 
 `Business::sellsAtMrp()` — a pharmacy sells at the MRP and has no selling price

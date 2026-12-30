@@ -47,6 +47,28 @@ class ChartOfAccounts
     }
 
     /**
+     * Gives a business made before this account existed its own copy of it.
+     *
+     * Only the one account: running seed() again would open the control
+     * accounts to direct postings.
+     */
+    public function ensure(Business $business, AccountCode $code): Account
+    {
+        return Account::firstOrCreate(
+            ['business_id' => $business->id, 'code' => $code->value],
+            [
+                'name' => $code->label(),
+                'type' => $code->type(),
+                'is_control' => $code->isControl(),
+                'is_postable' => $code->isPostable(),
+                'is_system' => true,
+                'sort_order' => (array_search($code, AccountCode::cases(), true) + 1) * 10,
+                'description' => $code->description(),
+            ]
+        );
+    }
+
+    /**
      * Categories are optional detail on top of the day's expense total, but
      * they cost nothing now and are painful to backfill later.
      */

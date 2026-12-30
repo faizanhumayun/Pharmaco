@@ -24,6 +24,8 @@ class CountAuditItemRequest extends FormRequest
             'packs' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
             'loose' => ['nullable', 'integer', 'min:0', 'max:1000000'],
             'note' => ['nullable', 'string', 'max:255'],
+            // Listed under the wrong company: put it under this audit's.
+            'move_here' => ['nullable', 'boolean'],
             'batches' => ['nullable', 'array', 'max:200'],
             'batches.*.batch_no' => ['nullable', 'string', 'max:60'],
             'batches.*.expires_on' => ['nullable', 'regex:/^\d{4}-\d{2}(-\d{2})?$/'],
@@ -81,7 +83,7 @@ class CountAuditItemRequest extends FormRequest
         ];
     }
 
-    /** @return array{agrees: bool, packs: ?string, loose: ?int, batches: ?array, note: ?string, product: array<string, string>} */
+    /** @return array{agrees: bool, packs: ?string, loose: ?int, batches: ?array, note: ?string, move_here: bool, product: array<string, string>} */
     public function countData(): array
     {
         $data = $this->validated();
@@ -92,6 +94,7 @@ class CountAuditItemRequest extends FormRequest
             'loose' => isset($data['loose']) ? (int) $data['loose'] : null,
             'batches' => $data['batches'] ?? null,
             'note' => $data['note'] ?? null,
+            'move_here' => $this->boolean('move_here'),
             // Only what was sent: a field left out is not a change.
             'product' => array_filter([
                 'brand_name' => isset($data['brand_name']) ? trim($data['brand_name']) : null,

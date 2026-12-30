@@ -13,7 +13,6 @@
     $diffs = $rows->filter(fn ($r) => $r['counted'] && $r['diff_pieces'] !== 0)
         ->sortBy(fn ($r) => (float) $r['diff_value']->toDecimal())->values();
     $matched = $rows->where('matched', true);
-    $uncounted = $rows->where('counted', false);
     $say = fn ($r, $pieces) => $r['product']->stockLabel(intdiv(abs($pieces), $r['per']), abs($pieces) % $r['per']);
 ?>
 
@@ -30,7 +29,7 @@
                 </div>
                 <p class="text-sm text-gray-600">
                     Counted {{ $audit->business_date->format('j M Y') }} by {{ $audit->starter?->name }}{{ $audit->device ? ' on ' . $audit->device->name : '' }}
-                    · {{ $s['counted'] }} of {{ $s['products'] }} products
+                    · {{ $s['counted'] }} {{ Str::plural('product', $s['counted']) }} counted
                     · period since {{ $audit->period_from ? $audit->period_from->format('j M Y') : 'the start of the records' }}
                     @if ($audit->decider) · {{ $audit->status === 'approved' ? 'approved' : 'closed' }} by {{ $audit->decider->name }} {{ $audit->decided_at->timezone($business->timezone)->format('j M Y, h:i A') }} @endif
                 </p>
@@ -47,6 +46,15 @@
             </div>
         </div>
 
+        {{-- Not part of the report: its own rack did not have them. --}}
+        @if ($notFound > 0)
+            <p class="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
+                <span class="font-semibold">{{ $notFound }} {{ Str::plural('product', $notFound) }} not found yet.</span>
+                Not in this report, and {{ $notFound === 1 ? 'its' : 'their' }} stock is unchanged.
+                <a href="{{ route('businesses.company-audits.not-found', [$business, 'company' => $audit->company_id]) }}" class="font-semibold underline print:hidden">See the list</a>
+            </p>
+        @endif
+
         {{-- Laid out as Settings: the report's sections down the side, one
              shown at a time and kept in the link (?section=…). Printing shows
              them all. --}}
@@ -56,7 +64,6 @@
                 'till' => ['Against the till', null],
                 'differences' => ['Differences', $diffs->count()],
                 'matched' => ['Matched', $matched->count()],
-                'uncounted' => $uncounted->isNotEmpty() ? ['Not counted', $uncounted->count()] : null,
                 'decide' => [$audit->status === 'approved' ? 'In the books' : ($audit->status === 'submitted' ? 'Decide' : 'Decision'), null],
             ]);
             if (! isset($sections[$section])) { $section = 'summary'; }
@@ -82,8 +89,7 @@
                         @if ($count !== null)
                             <span @class(['rounded-full px-2 py-0.5 text-xs tabular-nums',
                                           'bg-red-50 text-red-700' => $key === 'differences' && $count > 0,
-                                          'bg-amber-50 text-amber-800' => $key === 'uncounted',
-                                          'bg-gray-100 text-gray-600' => ! ($key === 'differences' && $count > 0) && $key !== 'uncounted'])>{{ $count }}</span>
+                                          'bg-gray-100 text-gray-600' => ! ($key === 'differences' && $count > 0)])>{{ $count }}</span>
                         @elseif ($key === 'decide' && $audit->status === 'submitted' && $canDecide)
                             <span class="h-2 w-2 rounded-full bg-amber-500" title="Waiting for your decision"></span>
                         @endif
@@ -145,7 +151,7 @@
                 <div class="rounded-md border border-gray-200 bg-white px-4 py-3">
                     <p class="font-mono text-[11px] uppercase tracking-wider text-gray-500">Matched</p>
                     <p class="mt-1 font-mono text-2xl font-semibold tabular-nums text-emerald-700">{{ $s['matched'] }} <span class="text-sm font-normal text-gray-500">of {{ $s['counted'] }}</span></p>
-                    <p class="text-xs text-gray-500">counted as recorded{{ $uncounted->isNotEmpty() ? ' · ' . $uncounted->count() . ' not counted' : '' }}</p>
+                    <p class="text-xs text-gray-500">counted as recorded</p>
                 </div>
             </div>
                     <div class="grid gap-4 md:grid-cols-2">
@@ -298,29 +304,6 @@
                     </table>
                 </x-panel>
                 </div>
-
-                @if ($uncounted->isNotEmpty())
-                    <div x-show="section === 'uncounted'" @if ($section !== 'uncounted') x-cloak @endif class="print:!block">
-                    <x-panel>
-                        <div class="border-b border-gray-200 px-5 py-3">
-                            <h2 class="text-base font-semibold text-gray-900">{{ $uncounted->count() }} {{ Str::plural('product', $uncounted->count()) }}</h2>
-                            <p class="text-sm text-gray-500">Not counted, so left out of every figure. Send the audit back for a recount to count them.</p>
-                        </div>
-                        <table class="min-w-full divide-y divide-gray-200 text-sm">
-                            <tbody class="divide-y divide-gray-100">
-                                @forelse ($uncounted as $r)
-                                    <tr>
-                                        <td class="px-5 py-2"><span class="font-medium text-gray-900">{{ $r['product']->label() }}</span><span class="block text-xs text-gray-500">{{ $r['product']->pack_size }}</span></td>
-                                        <td class="whitespace-nowrap px-5 py-2 text-right font-mono tabular-nums text-gray-700">{{ $r['counted'] ? $say($r, $r['counted_pieces']) : $r['product']->stockLabel($r['now_packs'], $r['now_loose']) }}</td>
-                                    </tr>
-                                @empty
-                                    <tr><td colspan="2" class="px-5 py-8 text-center text-gray-500"></td></tr>
-                                @endforelse
-                            </tbody>
-                        </table>
-                    </x-panel>
-                    </div>
-                @endif
 
                 <div x-show="section === 'decide'" @if ($section !== 'decide') x-cloak @endif class="space-y-4 print:!block">
                 {{-- Where an approved audit went in the books. --}}

@@ -20,7 +20,9 @@ use RuntimeException;
  * how the same product gets entered twice. It is counted here and stays
  * listed where it is. What it may not be is on another audit still open —
  * each count's difference is applied when its audit is approved, so two open
- * counts of one product would apply the difference twice.
+ * counts of one product would apply the difference twice. One left uncounted
+ * on an audit that has finished counting is free: it is not found yet, and
+ * this may be the rack it is on.
  */
 class AddAuditItem
 {
@@ -37,7 +39,7 @@ class AddAuditItem
         $elsewhere = CompanyAuditItem::query()
             ->where('company_product_id', $product->id)
             ->where('company_audit_id', '!=', $audit->id)
-            ->whereHas('audit', fn ($q) => $q->whereIn('status', [CompanyAudit::COUNTING, CompanyAudit::SUBMITTED]))
+            ->claimed()
             ->with('audit.company')
             ->first();
 

@@ -212,6 +212,14 @@ class BusinessPolicy
         return $user->isPlatformAdmin();
     }
 
+    /** Saying what cash, receivables and payables really are: the App Owner alone. */
+    public function correctFigures(User $user, Business $business): bool
+    {
+        return $user->isPlatformAdmin()
+            && $business->acceptsTransactions()
+            && $business->openingBalance?->isEditable() === false;
+    }
+
     public function archive(User $user, Business $business): bool
     {
         return $user->isPlatformAdmin() && $business->opening_date === null;

@@ -4,6 +4,7 @@ namespace App\Domain\Stock\Audits\Actions;
 
 use App\Domain\Stock\BatchPrices;
 use App\Support\Money;
+use App\Domain\Products\Actions\MoveProductToCompany;
 use App\Domain\Products\Actions\UpdateProduct;
 use App\Domain\Stock\Actions\RecordStockCount;
 use App\Models\CompanyProduct;
@@ -28,13 +29,16 @@ class CountAuditItem
     public function __construct(
         private readonly RecordStockCount $counts,
         private readonly UpdateProduct $update,
+        private readonly MoveProductToCompany $move,
     ) {}
 
     /**
-     * @param  array{agrees?: bool, packs?: int|string|null, loose?: ?int, batches?: ?array, note?: ?string, product?: array<string, string>}  $data
+     * @param  array{agrees?: bool, packs?: int|string|null, loose?: ?int, batches?: ?array, note?: ?string, move_here?: bool, product?: array<string, string>}  $data
      *         product: pack size, purchase rate and MRP as found on the carton,
      *         put on the product before the count is valued — the caller has
-     *         checked the person may edit products.
+     *         checked the person may edit products. move_here: the product was
+     *         listed under the wrong company and belongs to this audit's; the
+     *         same check applies.
      */
     public function handle(CompanyAudit $audit, CompanyAuditItem $item, array $data, User $by): CompanyAuditItem
     {
@@ -49,6 +53,24 @@ class CountAuditItem
         return DB::transaction(function () use ($audit, $item, $data, $by) {
             // Read afresh: the count it holds may have changed since it was loaded.
             $item->refresh();
+
+            // Counted on another rack since that audit finished, and this one
+            // was sent back: both differences would be applied.
+            $elsewhere = CompanyAuditItem::query()
+                ->where('company_product_id', $item->company_product_id)
+                ->where('company_audit_id', '!=', $audit->id)
+                ->whereNotNull('stock_count_id')
+                ->claimed()
+                ->with('audit.company')
+                ->first();
+
+            if ($elsewhere !== null) {
+                throw new RuntimeException("{$item->product->label()} has been counted on the {$elsewhere->audit->company->name} audit, which is still open. Change its count there, or finish that audit first.");
+            }
+
+            if (! empty($data['move_here'])) {
+                $item->setRelation('product', $this->move->handle($item->product, $audit->company, $by));
+            }
 
             // A batch found on the rack that the records did not have is the
             // newest stock: its prices are the product's from now on. A batch

@@ -27,6 +27,7 @@ enum AccountCode: string
     // Equity
     case OwnerCapital = '3000';
     case OwnerDrawings = '3100';
+    case OwnerCorrections = '3200';
     case OpeningBalanceEquity = '3900';
 
     // Income
@@ -55,6 +56,7 @@ enum AccountCode: string
             self::AccruedExpenses => 'Accrued Expenses',
             self::OwnerCapital => 'Owner Capital',
             self::OwnerDrawings => 'Owner Drawings',
+            self::OwnerCorrections => 'Back Office Corrections',
             self::OpeningBalanceEquity => 'Opening Balance Equity',
             self::Sales => 'Sales',
             self::SalesReturns => 'Sales Returns',
@@ -76,7 +78,7 @@ enum AccountCode: string
             self::CompanyPayables, self::CustomerAdvances,
             self::AccruedExpenses => AccountType::Liability,
 
-            self::OwnerCapital, self::OwnerDrawings,
+            self::OwnerCapital, self::OwnerDrawings, self::OwnerCorrections,
             self::OpeningBalanceEquity => AccountType::Equity,
 
             self::Sales, self::SalesReturns, self::DiscountReceived => AccountType::Income,
@@ -123,6 +125,7 @@ enum AccountCode: string
             self::CustomerAdvances => 'Overpayments held. Never netted silently against receivables.',
             self::AdvancesToCompanies => 'Prepayments made. A negative payable is an asset, not a payable.',
             self::OpeningBalanceEquity => 'The balancing figure at cutover. A large balance here is an exception to explain, never a plug.',
+            self::OwnerCorrections => 'The other side of figures the App Owner put right, and earlier profit moved into the investment on starting fresh.',
             self::OwnerDrawings => 'Cash taken by the owner. Without this, cash never reconciles.',
             self::StockVariance => 'Damage, expiry, theft and count differences. Bounds the drift in stock value.',
             self::BadDebts => 'Written-off receivables. Receivable value is not recoverable value.',

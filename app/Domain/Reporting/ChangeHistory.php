@@ -58,6 +58,8 @@ class ChangeHistory
         'closing.finalized' => 'Day closed',
         'closing.reopened' => 'Day reopened',
         'opening_balance.finalized' => 'Opening balance finalized',
+        'figures.corrected' => 'Figures corrected by the back office',
+        'figures.fresh_start' => 'Started fresh by the back office',
         'team.member_added' => 'User added',
         'team.member_updated' => 'User changed',
         'team.password_reset' => 'Password reset',
@@ -89,6 +91,8 @@ class ChangeHistory
         'closing.finalized' => 'good',
         'closing.reopened' => 'change',
         'opening_balance.finalized' => 'good',
+        'figures.corrected' => 'change',
+        'figures.fresh_start' => 'change',
         'team.member_added' => 'info',
         'team.member_updated' => 'change',
         'team.password_reset' => 'change',
@@ -364,6 +368,9 @@ class ChangeHistory
                 . ((int) $props->get('packs') > 0 ? '+' : '') . (int) $props->get('packs')
                 . ((int) $props->get('loose') !== 0 ? ' and ' . (int) $props->get('loose') . ' loose' : ''),
             'product.updated' => (string) $props->get('product'),
+            'figures.fresh_start' => "Owner's investment ".number_format((float) $props->get('from'), 2).' → '.number_format((float) $props->get('to'), 2),
+            'figures.corrected' => (int) $props->get('count') . ' ' . \Illuminate\Support\Str::plural('figure', (int) $props->get('count'))
+                . ' · ' . collect((array) $props->get('corrections'))->take(5)->map(fn ($c) => $c['name'].' '.number_format((float) $c['from'], 2).' → '.number_format((float) $c['to'], 2))->join(', '),
             'closing.cash_counted' => 'Counted Rs. ' . Money::of($props->get('counted', 0))->format()
                 . ' · expected Rs. ' . Money::of($props->get('expected', 0))->format()
                 . ($props->get('difference') && ! Money::of($props->get('difference'))->isZero()

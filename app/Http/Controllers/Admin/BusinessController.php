@@ -34,7 +34,7 @@ class BusinessController extends Controller
             // would be destroyed rather than warning in the abstract.
             ->withCount(['activeMembers', 'transactions', 'entries', 'closings'])
             // For a shop's copy: where its books are entered, and the switch.
-            ->with('shopMirror')
+            ->with(['shopMirror', 'openingBalance'])
             ->orderBy('name')
             ->paginate(20)
             ->withQueryString();

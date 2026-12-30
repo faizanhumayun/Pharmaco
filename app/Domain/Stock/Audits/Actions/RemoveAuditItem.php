@@ -15,6 +15,9 @@ use RuntimeException;
  * was listed; it carries no figure, so taking it off loses nothing. A line
  * with stock is deleted by counting it as nothing on the rack instead, so
  * that the loss is shown and booked.
+ *
+ * Another company's product was put on this sheet by hand. Taken off before it
+ * is counted it is only back where it was, stock and all, so that is allowed.
  */
 class RemoveAuditItem
 {
@@ -32,6 +35,12 @@ class RemoveAuditItem
 
         if ($item->stock_count_id !== null) {
             throw new RuntimeException('This product has been counted. Change its count instead.');
+        }
+
+        if ($item->product->company_id !== $audit->company_id) {
+            $item->delete();
+
+            return;
         }
 
         $business = $audit->business;

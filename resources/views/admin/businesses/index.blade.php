@@ -143,6 +143,10 @@
                                                onclick="return openWorkspace(event, this, '{{ $business->slug }}')"
                                                class="text-sm font-medium text-gray-700 hover:text-gray-900">Open ↗</a>
                                         @endif
+                                        @can('correctFigures', $business)
+                                            <a href="{{ route('admin.businesses.correct-figures', $business) }}"
+                                               class="whitespace-nowrap text-sm font-medium text-gray-700 hover:text-gray-900">Correct figures</a>
+                                        @endcan
                                         {{-- A copy is changed on the shop's computer, and
                                              removed from Shop copies, not from here. --}}
                                         @unless ($business->isShopCopy())

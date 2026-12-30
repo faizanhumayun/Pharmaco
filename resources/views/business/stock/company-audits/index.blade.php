@@ -22,8 +22,12 @@
                     Stock does not change until the owner approves the report.
                 </p>
             </div>
+            <a href="{{ route('businesses.company-audits.not-found', $business) }}"
+               class="inline-flex items-center gap-2 rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-gray-300 hover:bg-gray-50">
+                Not found yet
+                <span class="rounded-full px-2 py-0.5 text-xs tabular-nums {{ $notFound ? 'bg-amber-50 text-amber-800' : 'bg-gray-100 text-gray-600' }}">{{ $notFound }}</span>
+            </a>
         </div>
-
 
         <div class="flex flex-wrap items-start gap-5">
             {{-- Companies that hold stock. --}}

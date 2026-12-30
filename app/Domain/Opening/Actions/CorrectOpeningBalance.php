@@ -24,12 +24,19 @@ class CorrectOpeningBalance
 {
     public function __construct(private readonly LedgerPoster $poster) {}
 
+    /**
+     * @param  ?string  $ledger  one customer's or company's own account under $account
+     * @param  AccountCode  $against  the other side: the starting position, unless
+     *                                the owner's investment must not move
+     */
     public function handle(
         OpeningBalance $opening,
         AccountCode $account,
         Money $amount,
         string $reason,
         User $by,
+        ?string $ledger = null,
+        AccountCode $against = AccountCode::OpeningBalanceEquity,
     ): Transaction {
         if ($opening->isEditable()) {
             throw new LedgerException(
@@ -64,18 +71,18 @@ class CorrectOpeningBalance
         // go: the account's own "Unallocated" ledger. Without this, a business
         // that has named even one company can never correct what it started
         // out owing.
-        $target = $this->postableCode($business, $account);
+        $target = $ledger ?? $this->postableCode($business, $account);
 
-        // The other side always goes to Opening Balance Equity: a cutover
+        // The other side goes to Opening Balance Equity: a cutover
         // correction restates the starting position, it is not trading.
         $lines = $debitTheAccount
             ? [
                 PostingLine::debit($target, $size),
-                PostingLine::credit(AccountCode::OpeningBalanceEquity, $size),
+                PostingLine::credit($against, $size),
             ]
             : [
                 PostingLine::credit($target, $size),
-                PostingLine::debit(AccountCode::OpeningBalanceEquity, $size),
+                PostingLine::debit($against, $size),
             ];
 
         return $this->poster->post(new PostingSpec(

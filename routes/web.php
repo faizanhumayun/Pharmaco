@@ -103,6 +103,16 @@ Route::middleware(['auth', 'platform.admin'])
         Route::delete('businesses/{business}/members/{user}', [BusinessMemberController::class, 'destroy'])
             ->name('businesses.members.destroy');
 
+        // Cash, receivables and payables brought to what they really are, as
+        // corrections of the opening balance.
+        Route::get('businesses/{business}/correct-figures', [App\Http\Controllers\Admin\CorrectFiguresController::class, 'show'])
+            ->name('businesses.correct-figures');
+        Route::post('businesses/{business}/correct-figures', [App\Http\Controllers\Admin\CorrectFiguresController::class, 'store'])
+            ->name('businesses.correct-figures.store');
+        // The investment becomes what the business has today; profit counts from 0.
+        Route::post('businesses/{business}/start-fresh', [App\Http\Controllers\Admin\CorrectFiguresController::class, 'startFresh'])
+            ->name('businesses.start-fresh');
+
         // Opening balance — the business's starting financial position.
         Route::prefix('businesses/{business}/opening-balance')
             ->name('businesses.opening.')
@@ -324,6 +334,9 @@ Route::middleware(['auth', 'business'])
         Route::prefix('stock/company-audits')->name('company-audits.')->controller(CompanyAuditController::class)->group(function () {
             Route::get('/', 'index')->name('index');
             Route::post('/', 'store')->name('store');
+            // Stock its own company's rack did not have, until it is found or written off.
+            Route::get('not-found', 'notFound')->name('not-found');
+            Route::post('not-found/write-off', 'writeOff')->name('write-off');
             Route::get('{companyAudit}', 'show')->name('show');
             // A product on the rack the sheet does not list, put on it.
             Route::post('{companyAudit}/items', 'addItem')->name('add-item');

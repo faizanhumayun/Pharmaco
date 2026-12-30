@@ -160,6 +160,7 @@ return [
                     'Each company\'s rack counted batch by batch, with every expiry on the sheet',
                     'A company\'s rack audited each month, with a report of what went missing',
                     'A product found on the rack is searched across every company, so a mis-tagged one is counted, not entered twice',
+                    'Stock not on its own company\'s rack is kept on a Not found yet list until it turns up or the owner removes it as lost',
                     'Stock found short is booked as a loss, stock found over adds to stock value',
                     'Reorder levels produce a list of what to buy',
                     'Count one product\'s shelf batch by batch from its own page, with the loss or gain at cost as you type',
@@ -185,6 +186,7 @@ return [
                 'points' => [
                     'Goods taken back against the original bill',
                     'Bill edits that keep their full history',
+                    'Wrong cash, receivable or payable figures put right by support, with the reason kept on record',
                 ],
             ],
             'distributor' => [

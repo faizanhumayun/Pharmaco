@@ -5,8 +5,8 @@ namespace App\Domain\Stock;
 use App\Enums\StockMovementType;
 use App\Models\Business;
 use App\Models\CompanyProduct;
+use App\Models\Order;
 use App\Models\PosBill;
-use App\Models\PosBillLine;
 use App\Models\StockMovement;
 use App\Support\Money;
 use Illuminate\Support\Carbon;
@@ -84,7 +84,7 @@ class ExpiryWatch
      *
      * @param  array<int, int>|null  $only  product ids, to look at just those
      * @param  PosBill|null  $without  as if this bill had not been saved: for correcting it
-     * @return Collection<int, list<array{key: string, expires_on: ?Carbon, packs: int, loose: int, pieces: int, batch_no: ?string, unit_cost: ?Money, mrp: ?Money, trade_price: ?Money, own_cost: bool}>>
+     * @return Collection<int, list<array{key: string, expires_on: ?Carbon, packs: int, loose: int, pieces: int, batch_no: ?string, unit_cost: ?Money, mrp: ?Money, trade_price: ?Money, own_cost: bool, from: list<array{company_id: ?int, pieces: int, rate: ?Money}>}>>
      */
     public function batchesInStock(Business $business, ?array $only = null, ?PosBill $without = null): Collection
     {
@@ -126,8 +126,12 @@ class ExpiryWatch
             ->orderBy('company_product_id')->orderBy('business_date')
             ->orderByRaw('(packs > 0 OR loose > 0) DESC')->orderBy('id')
             ->toBase()
-            ->select(['company_product_id', 'type', 'packs', 'loose', 'batch_no', 'expires_on', 'unit_cost', 'mrp', 'trade_price', 'own_cost'])
+            ->select(['company_product_id', 'type', 'packs', 'loose', 'batch_no', 'expires_on', 'unit_cost', 'mrp', 'trade_price', 'own_cost', 'source_type', 'source_id'])
             ->cursor();
+
+        // Whose delivery each of them was.
+        $order = (new Order)->getMorphClass();
+        $companies = Order::forBusiness($business)->pluck('company_id', 'id');
 
         foreach ($rows as $row) {
             if (! isset($inStock[$row->company_product_id])) {
@@ -138,6 +142,8 @@ class ExpiryWatch
                 $finish();
                 [$current, $movements] = [$row->company_product_id, []];
             }
+
+            $row->company_id = $row->source_type === $order ? ($companies[$row->source_id] ?? null) : null;
 
             // Sales naming no batch, one after another with nothing coming in
             // between, take from the batches exactly as one sale would.
@@ -171,6 +177,8 @@ class ExpiryWatch
         $batches = [];
         // What was taken from each batch on no more than a guess.
         $guessed = [];
+        // What came in on each batch, from whom and at what rate, oldest first.
+        $lots = [];
         $owed = 0;
 
         // Earliest expiry first, a batch with no date after them, and stock
@@ -220,6 +228,12 @@ class ExpiryWatch
             $pieces = (int) $m->packs * $size + (int) $m->loose;
             $batchNo = trim((string) $m->batch_no) === '' ? null : trim($m->batch_no);
             $date = $m->expires_on === null ? null : substr((string) $m->expires_on, 0, 10);
+
+            // A customer's return or a count's correction is the same goods
+            // again, not more of them from somebody.
+            if ($pieces > 0 && in_array($m->type, [StockMovementType::Delivery->value, StockMovementType::Opening->value], true)) {
+                $lots[self::batchKey($batchNo, $date)][] = [$m->company_id === null ? null : (int) $m->company_id, $pieces, $m->unit_cost];
+            }
 
             if ($batchNo !== null || $date !== null) {
                 $new = ! isset($batches[$key = self::batchKey($batchNo, $date)]);
@@ -314,6 +328,8 @@ class ExpiryWatch
                     'mrp' => $batch['mrp'] === null ? null : Money::of($batch['mrp']),
                     'trade_price' => $batch['trade'] === null ? null : Money::of($batch['trade']),
                     'own_cost' => $batch['own'],
+                    // Which company's goods they are; see CompanyStock.
+                    'from' => self::origins($lots[$key] ?? [], $batch['pieces']),
                 ];
             }
         }
@@ -322,17 +338,35 @@ class ExpiryWatch
     }
 
     /**
-     * What a held batch is worth at cost: its whole packs, plus its loose
-     * pieces at the pack's cost shared out among them.
+     * Whose the pieces left of a batch are. The older delivery is taken to
+     * have been sold first, so what is left is the latest to come in. Only
+     * matters where two companies sent the same batch number and expiry.
      *
-     * @param  array{packs: int, loose?: int}  $batch
+     * @param  list<array{0: ?int, 1: int, 2: ?string}>  $lots  company, pieces and rate, oldest first
+     * @return list<array{company_id: ?int, pieces: int, rate: ?Money}> one entry for each delivery, in the order they are sold;
+     *                                                                 no company where no delivery stands behind it
      */
-    public function valueAtCost(CompanyProduct $product, array $batch): Money
+    private static function origins(array $lots, int $pieces): array
     {
-        $cost = app(BatchPrices::class)->batchCost($product, $batch) ?? Money::zero();
+        $left = [];
 
-        return $cost->times($batch['packs'])
-            ->plus(PosBillLine::piece($cost, max(1, (int) $product->units_per_pack))->times($batch['loose'] ?? 0));
+        foreach (array_reverse($lots) as $lot) {
+            if (($n = min($pieces, $lot[1])) > 0) {
+                array_unshift($left, [$lot[0], $n, $lot[2]]);
+                $pieces -= $n;
+            }
+        }
+
+        // More than ever came in: a count found it. It goes with the latest.
+        if ($pieces > 0) {
+            $left === [] ? $left[] = [null, $pieces, null] : $left[count($left) - 1][1] += $pieces;
+        }
+
+        return array_map(fn (array $lot) => [
+            'company_id' => $lot[0],
+            'pieces' => $lot[1],
+            'rate' => $lot[2] === null ? null : Money::of($lot[2]),
+        ], $left);
     }
 
     /**

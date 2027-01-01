@@ -27,7 +27,7 @@
                 @if ($pharmacy->address || $pharmacy->drug_licence_no)
                     <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-500">
                         @if ($pharmacy->address) <span>{{ $pharmacy->address }}</span> @endif
-                        @if ($pharmacy->drug_licence_no) <span>Licence <span class="font-mono text-xs text-gray-700">{{ $pharmacy->drug_licence_no }}</span></span> @endif
+                        @if ($pharmacy->drug_licence_no) <span>Licence no. <span class="font-mono text-xs text-gray-700">{{ $pharmacy->drug_licence_no }}</span></span> @endif
                     </p>
                 @endif
             </div>
@@ -38,7 +38,17 @@
                         Edit details
                     </button>
                 @endcan
-                @if ($open->isNotEmpty())
+                {{-- Already owed when the business started here. --}}
+                @can('recordOwnerEquity', $business)
+                    @if ($pharmacy->account)
+                        <button type="button" x-data x-on:click="$dispatch('open-modal', 'opening-due')"
+                                title="What this customer already owed you when you started here"
+                                class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                            Add pending amount
+                        </button>
+                    @endif
+                @endcan
+                @if ($open->isNotEmpty() || $before->isPositive())
                     <button type="button" @disabled($dayClosed) x-data
                             x-on:click="$dispatch('collect-from', @js($collectable))"
                             class="rounded-md bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-40">
@@ -68,9 +78,10 @@
                     @if ($balance->isNegative())
                         Paid in advance. This is credit for the customer.
                     @elseif ($open->isEmpty())
-                        {{ $owes ? 'Older credit, not linked to a bill' : 'No pending amount' }}
+                        {{ $owes ? 'Old amount, from before these bills' : 'No pending amount' }}
                     @else
                         {{ $open->count() }} unpaid {{ Str::plural('bill', $open->count()) }} · oldest {{ $open->max('age') }} {{ Str::plural('day', $open->max('age')) }}
+                        @if ($before->isPositive()) <span class="block">Includes old amount {{ $rs($before) }}</span> @endif
                     @endif
                 </p>
             </div>
@@ -117,6 +128,16 @@
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-gray-100 bg-white">
+                                {{-- On no bill here: owed from before. What is collected
+                                     against it comes off by itself. --}}
+                                @if ($before->isPositive())
+                                    <tr class="bg-amber-50/40">
+                                        <td colspan="4" class="px-4 py-2 font-medium text-gray-900 sm:px-6">Old pending amount
+                                            <span class="block text-xs font-normal text-gray-500">From before these bills</span>
+                                        </td>
+                                        <td class="whitespace-nowrap px-3 py-2 text-right font-mono font-semibold tabular-nums text-amber-700 sm:px-6">{{ $rs($before) }}</td>
+                                    </tr>
+                                @endif
                                 @forelse ($bills as $bill)
                                     <tr class="hover:bg-gray-50">
                                         <td class="whitespace-nowrap px-4 py-2 sm:px-6">
@@ -137,11 +158,6 @@
                                     <tr>
                                         <td colspan="5" class="px-6 py-8 text-center text-sm text-gray-500">
                                             No bills yet.
-                                            @unless ($balance->isZero())
-                                                <span class="mt-1 block text-xs">
-                                                    The {{ $rs($balance) }} balance is older credit that is not linked to a bill.
-                                                </span>
-                                            @endunless
                                         </td>
                                     </tr>
                                 @endforelse
@@ -257,10 +273,14 @@
 
         @include('business.collections.partials.collect')
     </div>
+    @can('recordOwnerEquity', $business)
+        @if ($pharmacy->account) @include('business.pharmacies.partials.opening-due') @endif
+    @endcan
+
     @can('configure', $business)
         {{-- What prints under "Bill to", and how to reach them. The name stays:
              bills and the ledger know the customer by it. --}}
-        <x-drawer name="edit-pharmacy" :show="$errors->hasAny(['address', 'drug_licence_no', 'area', 'phone', 'contact', 'credit_days', 'code'])" title="Edit {{ $pharmacy->name }}" subtitle="Address and licence print under Bill to on the A4 invoice.">
+        <x-drawer name="edit-pharmacy" :show="$errors->hasAny(['address', 'drug_licence_no', 'area', 'phone', 'contact', 'credit_days', 'code'])" title="Edit {{ $pharmacy->name }}" subtitle="The licence number prints on every bill, the address on the A4 invoice.">
             <form id="edit-pharmacy-form" method="POST" action="{{ route('businesses.pharmacies.update', [$business, $pharmacy]) }}" class="space-y-4">
                 @csrf
                 @method('PUT')
@@ -271,7 +291,7 @@
                     <x-input-error :messages="$errors->get('address')" class="mt-1" />
                 </div>
                 <div>
-                    <x-input-label for="e_licence" value="Drug licence no." />
+                    <x-input-label for="e_licence" value="Licence number" />
                     <x-text-input id="e_licence" name="drug_licence_no" type="text" class="mt-1 block w-full" maxlength="60"
                                   :value="old('drug_licence_no', $pharmacy->drug_licence_no)" placeholder="01-374-0006-1004839" />
                     <x-input-error :messages="$errors->get('drug_licence_no')" class="mt-1" />

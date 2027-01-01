@@ -43,6 +43,7 @@ class RecordCollection
         ?string $note = null,
         ?\App\Models\BusinessPaymentMethod $via = null,
         bool $todaysBillOnly = false,
+        bool $oldFirst = false,
     ): DailyEntry {
         $date ??= $business->today();
 
@@ -74,14 +75,15 @@ class RecordCollection
             }
         }
 
-        return DB::transaction(function () use ($business, $pharmacy, $amount, $by, $date, $against, $note, $via) {
+        return DB::transaction(function () use ($business, $pharmacy, $amount, $by, $date, $against, $note, $via, $oldFirst) {
             /*
              * Worked out before the day is touched, against the bills as they
              * stand. The named bill is settled first even when it is not the
              * oldest — the collector went out for that one — and whatever is
-             * left walks back through the rest from the oldest.
+             * left walks back through the rest from the oldest. Asked to, it
+             * clears what was pending from before the bills first.
              */
-            $allocations = $this->allocate($business, $pharmacy, $amount, $against);
+            $allocations = $this->allocate($business, $pharmacy, $amount, $against, $oldFirst);
 
             return $this->day->write($business, $date, function (array $data) use ($pharmacy, $amount, $allocations, $note, $via) {
                 $data['collections'][] = [
@@ -106,7 +108,7 @@ class RecordCollection
      *
      * @return array<int, array{pos_bill_id: int, amount: string}>
      */
-    private function allocate(Business $business, Pharmacy $pharmacy, Money $amount, ?PosBill $against): array
+    private function allocate(Business $business, Pharmacy $pharmacy, Money $amount, ?PosBill $against, bool $oldFirst = false): array
     {
         $bills = $this->outstanding->billsFor($business, $pharmacy);
 
@@ -114,7 +116,8 @@ class RecordCollection
             $bills = $bills->sortByDesc(fn (PosBill $bill) => $bill->id === $against->id)->values();
         }
 
-        $left = $amount;
+        // The old amount is on no bill, so what pays it is pinned to none.
+        $left = $oldFirst ? $amount->minus($this->outstanding->beforeBills($business, $pharmacy, $bills)) : $amount;
         $allocations = [];
 
         foreach ($bills as $bill) {

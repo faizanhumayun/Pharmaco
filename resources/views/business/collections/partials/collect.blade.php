@@ -12,15 +12,19 @@
           class="my-auto w-full max-w-lg rounded-xl bg-white shadow-xl">
         @csrf
         <input type="hidden" name="pharmacy_id" :value="taking?.pharmacy_id">
-        <input type="hidden" name="pos_bill_id" :value="target?.id">
+        <input type="hidden" name="pos_bill_id" :value="target?.id ?? ''">
+        <input type="hidden" name="old_first" :value="taking?.old > 0 && oldFirst ? 1 : 0">
 
         <div class="border-b border-gray-200 px-5 py-4">
             <p class="text-sm text-gray-500">Collect from</p>
             <p class="text-lg font-semibold text-gray-900" x-text="taking?.name"></p>
             <p class="text-sm text-gray-500">
                 Pending <span class="font-medium text-gray-900" x-text="'Rs. ' + money(taking?.owed)"></span>
-                on <span x-text="taking?.bills?.length"></span>
-                <span x-text="taking?.bills?.length === 1 ? 'bill' : 'bills'"></span>
+                <span x-show="taking?.bills?.length">
+                    on <span x-text="taking?.bills?.length"></span>
+                    <span x-text="taking?.bills?.length === 1 ? 'bill' : 'bills'"></span>
+                </span>
+                <span x-show="taking?.old > 0" x-text="'· old amount ' + money(taking?.old)"></span>
             </p>
         </div>
 
@@ -33,7 +37,11 @@
             </label>
 
             <div class="mt-2 flex flex-wrap gap-1.5">
-                <button type="button" x-on:click="amount = String(target?.owed ?? 0)"
+                <button type="button" x-show="taking?.old > 0" x-on:click="amount = String(taking.old); oldFirst = true"
+                        class="rounded-md bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-200">
+                    Old amount <span x-text="money(taking?.old)"></span>
+                </button>
+                <button type="button" x-show="target" x-on:click="amount = String(target?.owed ?? 0); oldFirst = false"
                         class="rounded-md bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-200">
                     This bill <span x-text="money(target?.owed)"></span>
                 </button>
@@ -42,6 +50,15 @@
                     Full amount <span x-text="money(taking?.owed)"></span>
                 </button>
             </div>
+
+            {{-- Only where there is an old amount and a bill to choose between. --}}
+            <fieldset x-show="taking?.old > 0 && target" x-cloak class="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-gray-900">
+                <legend class="sr-only">What this payment is for</legend>
+                <label class="flex items-center gap-2"><input type="radio" :value="true" :checked="oldFirst" x-on:change="oldFirst = true" name="_pays"
+                    class="border-gray-300 text-emerald-700 focus:ring-emerald-600">Old amount first</label>
+                <label class="flex items-center gap-2"><input type="radio" :value="false" :checked="! oldFirst" x-on:change="oldFirst = false" name="_pays"
+                    class="border-gray-300 text-emerald-700 focus:ring-emerald-600">Bills first</label>
+            </fieldset>
 
             {{-- What it clears, as it is typed. --}}
             <div x-show="Number(amount) > 0" x-cloak class="mt-4 rounded-lg bg-gray-50 p-3 ring-1 ring-gray-200">
@@ -61,7 +78,7 @@
 
                 <p x-show="onAccount > 0" x-cloak class="mt-2 border-t border-gray-200 pt-2 text-sm text-gray-600">
                     <span class="font-medium text-gray-900" x-text="'Rs. ' + money(onAccount)"></span>
-                    is more than all pending bills. It stays on the customer account as credit.
+                    is more than everything pending. It stays on the customer account as credit.
                 </p>
 
                 <p class="mt-2 border-t border-gray-200 pt-2 text-sm">

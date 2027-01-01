@@ -167,6 +167,7 @@ class CollectionController extends Controller
             'pos_bill_id' => ['nullable', 'integer'],
             'note' => ['nullable', 'string', 'max:255'],
             'via' => ['nullable', 'integer'],
+            'old_first' => ['nullable', 'boolean'],
         ]);
 
         $pharmacy = Pharmacy::forBusiness($business)->findOrFail($data['pharmacy_id']);
@@ -186,6 +187,7 @@ class CollectionController extends Controller
                     ? \App\Models\BusinessPaymentMethod::forBusiness($business)->active()->find((int) $data['via'])
                     : null,
                 todaysBillOnly: $fromTill,
+                oldFirst: ! $fromTill && ($data['old_first'] ?? false),
             );
         } catch (LedgerException $e) {
             throw ValidationException::withMessages(['amount' => $e->getMessage()]);

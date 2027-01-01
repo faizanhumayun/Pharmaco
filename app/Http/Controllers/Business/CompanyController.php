@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Business;
 
 use App\Domain\Companies\Actions\CreateCompany;
+use App\Domain\Companies\Actions\ChangeCompanyPayment;
 use App\Domain\Companies\Actions\RecordCompanyPayment;
 use App\Domain\Companies\Actions\RecordOpeningDue;
 use App\Domain\Companies\Actions\SetCompanyActive;
@@ -10,13 +11,14 @@ use App\Domain\Companies\CompanyPurchases;
 use App\Domain\Companies\CompanySales;
 use App\Domain\Ledger\BalanceService;
 use App\Domain\Stock\Audits\CompanyAuditReport;
-use App\Domain\Stock\Audits\CompanyAuditSchedule;
+use App\Domain\Stock\CompanyStock;
 use App\Domain\Stock\StockLedger;
 use App\Enums\AccountCode;
 use App\Enums\TransactionType;
 use App\Exceptions\LedgerException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Business\SetCompanyActiveRequest;
+use App\Http\Requests\Business\ChangeCompanyPaymentRequest;
 use App\Http\Requests\Business\StoreOpeningDueRequest;
 use App\Models\Business;
 use App\Models\Company;
@@ -30,6 +32,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 class CompanyController extends Controller
@@ -85,10 +88,10 @@ class CompanyController extends Controller
         $sum = Money::sum(Company::forBusiness($business)->with('account:id,code')->get()
             ->map(fn (Company $c) => $c->account ? $every->get($c->account->code, Money::zero()) : Money::zero()));
 
-        // Each company's goods in hand at purchase price — the same figures
-        // the company audit list shows.
-        $stockValues = app(CompanyAuditSchedule::class)->for($business, withInactive: true)
-            ->mapWithKeys(fn ($row) => [$row['company']->id => ['value' => $row['value'], 'products' => $row['products']]]);
+        // Each company's goods in hand at purchase price: what it delivered,
+        // whoever's catalogue the product sits in.
+        $held = app(CompanyStock::class)->byCompany($business);
+        $stockValues = $held->map(fn ($rows) => ['value' => Money::sum($rows->pluck('value')->filter()), 'products' => $rows->count()]);
         $stockOf = fn (Company $c) => $stockValues->get($c->id, ['value' => Money::zero(), 'products' => 0]);
 
         // How many each of the two lists holds, before one is chosen.
@@ -119,7 +122,7 @@ class CompanyController extends Controller
         $listedPaid = Money::sum($listedTotals->pluck('paid'));
         $listedInvoices = (int) $listedTotals->sum('invoices');
         $listedStock = Money::sum($companies->map(fn (Company $c) => $stockOf($c)['value']));
-        $listedStockProducts = (int) $companies->sum(fn (Company $c) => $stockOf($c)['products']);
+        $listedStockProducts = $companies->flatMap(fn (Company $c) => $held->get($c->id, collect())->keys())->unique()->count();
         $listedWithStock = $companies->filter(fn (Company $c) => $stockOf($c)['products'] > 0)->count();
 
         // A page at a time, once the list outgrows a screen.
@@ -201,41 +204,36 @@ class CompanyController extends Controller
      *
      * The company page grew up as the money side — what was bought and what is
      * owed — and said nothing about the goods themselves, which is half of what
-     * a supplier relationship is. Stock is read once for the business and
-     * narrowed here rather than asked product by product.
+     * a supplier relationship is. Its goods are the batches it delivered; the
+     * same product from another company is on that company's page.
      *
      * @return array<string, mixed>
      */
     private function stockOf(Business $business, Company $company, StockLedger $stock): array
     {
-        $products = CompanyProduct::forBusiness($business)
-            ->where('company_id', $company->id)
+        $held = app(CompanyStock::class)->byCompany($business)->get($company->id, collect());
+        $pieces = $stock->piecesByProduct($business);
+
+        $listed = CompanyProduct::forBusiness($business)
+            ->suppliedBy($company)
             ->where('is_active', true)
             ->orderBy('brand_name')
             ->get();
 
-        $onHand = $stock->onHandByProduct($business);
+        // Out of stock only where nobody's is left: one whose stock all came
+        // from another company is not missing.
+        $out = $listed->filter(fn (CompanyProduct $p) => (int) ($pieces[$p->id] ?? 0) === 0)
+            ->map(fn (CompanyProduct $p) => ['product' => $p, 'packs' => 0, 'loose' => 0, 'value' => Money::zero(), 'batches' => []]);
 
-        $rows = $products->map(function (CompanyProduct $product) use ($onHand) {
-            $packs = (int) ($onHand[$product->id] ?? 0);
-            $cost = $product->purchase_rate ?? Money::zero();
-
-            return [
-                'product' => $product,
-                'packs' => $packs,
-                // Negative stock is worth nothing, not a negative asset: the
-                // goods are simply not there. It is flagged instead.
-                'value' => $packs > 0 ? $cost->times($packs) : Money::zero(),
-            ];
-        });
+        $rows = $held->values()->concat($out)->map(fn (array $row) => [...$row, 'value' => $row['value'] ?? Money::zero()]);
 
         return [
             'rows' => $rows->sortByDesc(fn ($row) => (float) $row['value']->toDecimal())->take(12)->values(),
-            'products' => $products->count(),
+            'products' => $listed->pluck('id')->merge($held->keys())->unique()->count(),
             'packs' => $rows->sum(fn ($row) => max(0, $row['packs'])),
             'value' => Money::sum($rows->pluck('value')),
-            'out' => $rows->filter(fn ($row) => $row['packs'] === 0)->count(),
-            'below' => $rows->filter(fn ($row) => $row['packs'] < 0)->count(),
+            'out' => $out->count(),
+            'below' => $held->filter(fn ($row) => $row['pieces'] < 0)->count(),
         ];
     }
 
@@ -300,6 +298,34 @@ class CompanyController extends Controller
         ));
     }
 
+    /** A payment entered wrongly: put right, or taken off, on the day it was made. */
+    public function changePayment(
+        ChangeCompanyPaymentRequest $request,
+        Business $business,
+        Company $company,
+        ChangeCompanyPayment $action,
+    ): RedirectResponse {
+        abort_if($company->business_id !== $business->id, 404);
+
+        $data = $request->validated();
+        $remove = $request->boolean('remove');
+        $amount = $remove ? null : Money::of(str_replace(',', '', $data['new_amount']) ?: '0');
+
+        try {
+            $action->handle(
+                $business, $company, Carbon::parse($data['paid_on']),
+                Money::of($data['was_amount']), (string) ($data['was_reference'] ?? ''),
+                $amount, $data['new_reference'] ?? null, $request->user(),
+            );
+        } catch (LedgerException $e) {
+            return back()->withInput()->withErrors(['new_amount' => $e->getMessage()], 'payment');
+        }
+
+        return back()->with('status', $remove
+            ? 'Payment of Rs. '.Money::of($data['was_amount'])->format().' removed. It is owed to '.$company->name.' again.'
+            : 'Payment corrected to Rs. '.$amount->format().'.');
+    }
+
     /** What the company was already owed when the business started here. */
     public function openingDue(StoreOpeningDueRequest $request, Business $business, Company $company, RecordOpeningDue $action): RedirectResponse
     {
@@ -351,17 +377,38 @@ class CompanyController extends Controller
 
         $running = Money::zero();
 
-        $rows = $entries->map(function (LedgerEntry $entry) use (&$running, $bills) {
+        $rows = $entries->map(function (LedgerEntry $entry) use (&$running, $bills, $business) {
             // Payables are credit-normal: a credit raises what is owed.
             $running = $running->plus($entry->credit)->minus($entry->debit);
 
-            return ['entry' => $entry, 'running' => $running, 'bill' => $bills($entry)];
+            $line = $bills($entry);
+            // A payment made on its own is a row of the day with nothing bought.
+            $payment = $line !== null && $line->order_id === null && $line->amount->isZero() && $line->paid->isPositive();
+            $t = $entry->transaction;
+
+            return [
+                'entry' => $entry,
+                'running' => $running,
+                'bill' => $payment ? null : $line,
+                'isPayment' => $entry->debit->isPositive() && in_array($t->type, [TransactionType::CompanyPayment, TransactionType::OwnerCapital], true)
+                    && $t->reversed_by_id === null,
+                // What it takes to correct it; nothing once its day is closed.
+                'change' => $payment && $t->reversed_by_id === null && ! $business->isDayClosed($entry->business_date) ? [
+                    'on' => $entry->business_date->toDateString(),
+                    'date' => $entry->business_date->format('j M Y'),
+                    'amount' => $line->paid->toDecimal(),
+                    'reference' => (string) $line->invoice_no,
+                ] : null,
+            ];
         });
 
         // Newest first on the screen. The running balance was worked out oldest
         // first, as it has to be, so each row still shows the balance as it
         // stood after that entry.
         $rows = $rows->reverse()->values();
+
+        $payments = $rows->where('isPayment', true);
+        $onlyPayments = $request->query('show') === 'payments';
 
         return view('business.companies.show', [
             'purchases' => app(CompanyPurchases::class)->totals($business)
@@ -373,13 +420,16 @@ class CompanyController extends Controller
                 ->where('company_id', $company->id)->done()->latest('id')->first())
                 ? ['audit' => $last, 'change' => app(CompanyAuditReport::class)->change($last)]
                 : null,
-            'productCount' => $company->products()->count(),
+            'productCount' => CompanyProduct::forBusiness($business)->suppliedBy($company)->active()->count(),
             // A list read but not yet applied is easy to forget about, so the
             // company's own page says so until it is dealt with.
             'draftImport' => $company->productImports()->drafts()->first(),
             'business' => $business,
             'company' => $company,
-            'rows' => $rows,
+            'rows' => $onlyPayments ? $payments->values() : $rows,
+            'onlyPayments' => $onlyPayments,
+            'paymentCount' => $payments->count(),
+            'paymentTotal' => Money::sum($payments->map(fn ($row) => $row['entry']->debit)),
             'showReversals' => $showReversals,
             'openingDue' => app(RecordOpeningDue::class)->recorded($company),
             'unnamedDue' => app(RecordOpeningDue::class)->unnamed($business),
@@ -477,7 +527,11 @@ class CompanyController extends Controller
 
             $named = trim((string) str($t->narration)->after(' — '));
 
-            return $day->first(fn (PurchaseLine $l) => $l->label() === $named)
+            // Two payments of one day can carry the same words; the amount tells them apart.
+            return ($t->type === TransactionType::CompanyPayment
+                    ? $day->first(fn (PurchaseLine $l) => $l->label() === $named && $l->amount->isZero() && $l->paid->equals($entry->debit))
+                    : null)
+                ?? $day->first(fn (PurchaseLine $l) => $l->label() === $named)
                 ?? ($day->count() === 1 ? $day->first() : null);
         };
     }

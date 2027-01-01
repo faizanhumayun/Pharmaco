@@ -338,6 +338,11 @@
                                         <input type="text" x-model="line.batch_no" :name="`lines[${i}][batch_no]`" data-step x-on:focus="$el.select()"
                                                placeholder="Batch no." maxlength="60"
                                                class="block w-full rounded-lg border-slate-300 px-2 py-1 font-mono text-sm uppercase placeholder:font-sans placeholder:normal-case focus:border-emerald-700 focus:ring-emerald-600">
+                                        {{-- More than ten years off: asked about, and saved once confirmed. --}}
+                                        <span x-show="farLine(line)" x-cloak role="alert" class="block rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-900 ring-1 ring-amber-300">
+                                            <span x-text="farLine(line) + ' is more than 10 years away. Check the pack.'"></span>
+                                            <button type="button" x-on:click="line.expiry_ok = line.expires_on" class="block font-semibold underline">Yes, it is correct</button>
+                                        </span>
                                     </span>
                                     <button type="button" x-on:click="addBatch(line)" title="Add another batch of this product with its own expiry date"
                                             class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-emerald-700 text-lg font-semibold leading-none text-emerald-700 hover:bg-emerald-50">+</button>
@@ -591,6 +596,7 @@
     </div>
 
     @push('scripts')
+        @include('partials.far-expiry-script')
         <script>
             /* How many pieces a printed pack size means. The same rule as
                App\Support\PackSize and the product form; keep them in step. */
@@ -650,7 +656,8 @@
 
                     /** Whether a product sits in the chosen company's own catalogue. */
                     ownProduct(product) {
-                        return String(product.company_id) === String(this.companyId);
+                        return String(product.company_id) === String(this.companyId)
+                            || (product.from || []).some(id => String(id) === String(this.companyId));
                     },
 
                     // The row the arrow keys are on; Enter adds it.
@@ -877,6 +884,11 @@
                     /** Lines where nobody has said when the goods go out of date. */
                     get missingExpiry() {
                         return this.lines.filter(l => ! l.expires_on).length;
+                    },
+
+                    /** An expiry too far off to be likely, until somebody says it is right. */
+                    farLine(line) {
+                        return line.expiry_ok === line.expires_on ? '' : window.farExpiry(line.expires_on);
                     },
 
                     get onAccount() {
@@ -1420,6 +1432,9 @@
                             found.push(noExpiry.length + ' products need an expiry date. They are marked in red.');
                         }
 
+                        this.lines.filter(line => this.farLine(line)).forEach(line => found.push(
+                            line.name + ': expiry ' + this.farLine(line) + ' is more than 10 years away. Correct it, or confirm it on the row.'));
+
                         // What the server refused last time, until something is changed.
                         return found.length > 0 ? found : this.refused;
                     },
@@ -1449,7 +1464,7 @@
                             if (this.companyId && this.lines.length > 0 && this.needsInvoice) this.$refs.invoice.focus();
 
                             // Brought into view: the first row that still needs something.
-                            const first = this.lines.find(l => ! l.expires_on || this.lineProblem(l));
+                            const first = this.lines.find(l => ! l.expires_on || this.farLine(l) || this.lineProblem(l));
                             if (first) this.flashOn(first.key);
 
                             return;

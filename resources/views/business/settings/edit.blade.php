@@ -23,7 +23,7 @@
     // A refused save names a field that may sit in another section: open
     // that one, and mark every section that has something to fix.
     $fieldSection = [
-        'address' => 'details', 'phone' => 'details', 'email' => 'details', 'ntn' => 'details', 'drug_licence_no' => 'details', 'drug_licence_expires_on' => 'details',
+        'logo' => 'details', 'address' => 'details', 'phone' => 'details', 'email' => 'details', 'ntn' => 'details', 'drug_licence_no' => 'details', 'drug_licence_expires_on' => 'details',
         'receipt_format' => 'printing', 'receipt_footer' => 'printing', 'invoice_warranty' => 'printing', 'invoice_columns' => 'printing', 'bill_show_generic' => 'printing',
         'pos_net_bill' => 'printing', 'pos_print' => 'printing', 'pos_balance' => 'printing',
         'accent' => 'colour', 'expiry_alert_months' => 'expiry',
@@ -78,7 +78,7 @@
             </nav>
 
             <div class="min-w-0 flex-1">
-                <form method="POST" action="{{ route('businesses.settings.update', $business) }}"
+                <form method="POST" action="{{ route('businesses.settings.update', $business) }}" enctype="multipart/form-data"
                       x-show="@js($mainSections).includes(section)" @if (! in_array($section, $mainSections, true)) x-cloak @endif>
                     @csrf
                     @method('PUT')
@@ -91,6 +91,27 @@
                                 <p class="mt-1 text-sm text-gray-500">Printed at the top of every bill and order form.</p>
                             </div>
                             <div class="grid gap-4 p-4 sm:grid-cols-2 sm:p-6">
+                                {{-- Seen before it is saved. Without one the bills carry the initials. --}}
+                                <div class="sm:col-span-2" x-data="{ image: @js($business->logo?->image), chosen: false, remove: false,
+                                         pick(file) { if (! file) return; URL.revokeObjectURL(this.image); this.image = URL.createObjectURL(file); this.chosen = true; this.remove = false; } }">
+                                    <x-input-label for="logo" value="Logo" />
+                                    <p class="text-xs text-gray-500">
+                                        Printed at the top of the A4 invoice and the till slip. PNG or JPG. Without a logo, the initials are printed.
+                                    </p>
+                                    <div class="mt-2 flex flex-wrap items-center gap-4">
+                                        <span class="flex min-h-[5rem] min-w-[7rem] items-center justify-center rounded-md border border-gray-200 bg-white p-2 text-gray-900">
+                                            <img x-show="image" x-cloak :src="image || ''" alt="Logo" class="slip-logo">
+                                            <span x-show="! image" class="slip-initials">{{ $business->initials() }}</span>
+                                        </span>
+                                        <input id="logo" name="logo" type="file" accept="image/png,image/jpeg,image/webp" x-ref="file" x-on:change="pick($event.target.files[0])"
+                                               class="text-sm text-gray-700 file:mr-3 file:rounded-md file:border-0 file:bg-gray-100 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-gray-900 hover:file:bg-gray-200">
+                                        <input type="hidden" name="remove_logo" :value="remove ? 1 : 0">
+                                        <button type="button" x-show="image" x-cloak x-on:click="image = null; chosen = false; remove = true; $refs.file.value = ''"
+                                                class="text-sm font-semibold text-red-700 hover:underline">Remove logo</button>
+                                    </div>
+                                    <p x-show="chosen || remove" x-cloak class="mt-1 text-xs font-medium text-amber-700">Press Save settings to keep this change.</p>
+                                    <x-input-error :messages="$errors->get('logo')" class="mt-1" />
+                                </div>
                                 <div class="sm:col-span-2">
                                     <x-input-label for="address" value="Address" />
                                     <x-text-input id="address" name="address" type="text" class="mt-1 block w-full"
@@ -268,7 +289,7 @@
                                 <div>
                                     <x-input-label for="invoice_warranty" value="Warranty on A4 invoices" />
                                     <p class="text-xs text-gray-500">
-                                        Printed at the foot of every A4 invoice, for example your Form 2A warranty under the
+                                        Printed at the foot of every page of an A4 invoice, for example your Form 2A warranty under the
                                         Drugs Act 1976 with the name of the person giving it. Leave empty to print none.
                                     </p>
                                     <textarea id="invoice_warranty" name="invoice_warranty" rows="5" maxlength="3000"

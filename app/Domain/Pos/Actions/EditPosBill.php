@@ -95,7 +95,7 @@ class EditPosBill
                 $knownCosts[$l->company_product_id.'|'.$keys[$l->id]] = $l->unit_cost->toDecimal();
             }
 
-            ['lines' => $lines, 'total' => $total, 'cost' => $cost] = $this->lines->build($business, $items, $knownCosts, $bill);
+            ['lines' => $lines, 'total' => $total, 'cost' => $cost, 'floor' => $floor] = $this->lines->build($business, $items, $knownCosts, $bill);
 
             $total = $total->minus($discount);
 
@@ -105,11 +105,11 @@ class EditPosBill
 
             // Nor so much that the bill sells below what its goods cost:
             // the same floor as each line's price, for the bill as a whole.
-            if ($discount->isPositive() && $total->lessThan($cost)) {
+            if ($discount->isPositive() && $total->lessThan($floor)) {
                 throw new LedgerException(sprintf(
                     'The discount takes the bill below the purchase price of its goods (Rs. %s). The most discount on this bill is Rs. %s.',
-                    $cost->format(),
-                    $total->plus($discount)->minus($cost)->format(),
+                    $floor->format(),
+                    $total->plus($discount)->minus($floor)->format(),
                 ));
             }
 

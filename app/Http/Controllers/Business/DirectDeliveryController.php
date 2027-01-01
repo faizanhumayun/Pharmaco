@@ -40,6 +40,11 @@ class DirectDeliveryController extends Controller
         // Active companies only: an inactive one is kept for its history.
         $companies = Company::forBusiness($business)->active()->orderBy('name')->get(['id', 'name']);
 
+        // Who has delivered what, so a product this company sent before is
+        // listed with its own, whoever's catalogue it sits in.
+        $deliverers = app(\App\Domain\Stock\CompanyStock::class)->deliverers($business);
+        $names = Company::forBusiness($business)->pluck('name', 'id');
+
         return view('business.stock.receive', [
             'business' => $business,
             'companies' => $companies,
@@ -59,7 +64,10 @@ class DirectDeliveryController extends Controller
                     'company_id' => $p->company_id,
                     // Whose catalogue it sits in: a search reaches past the
                     // delivering company's own, and says where a product is from.
-                    'company' => $p->company?->name,
+                    'company' => $p->company?->isPlaceholder() && ($from = $deliverers->get($p->id))
+                        ? $names[$from[0]] ?? null
+                        : $p->company?->name,
+                    'from' => $deliverers->get($p->id, []),
                     'name' => $p->label(),
                     'generic' => $p->generic_name,
                     'code' => $p->code,

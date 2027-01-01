@@ -43,7 +43,7 @@ class BatchPrices
      * The batches in stock by the price they sell at, in the order given.
      *
      * @param  list<array<string, mixed>>  $held  from {@see ExpiryWatch::batchesInStock()}
-     * @return Collection<string, array{key: string, price: ?Money, trade: ?Money, mrp: ?Money, cost: ?Money, pieces: int, batches: list<array<string, mixed>>}>
+     * @return Collection<string, array{key: string, price: ?Money, trade: ?Money, mrp: ?Money, floor: ?Money, pieces: int, batches: list<array<string, mixed>>}>
      */
     public function groups(Business $business, CompanyProduct $product, array $held): Collection
     {
@@ -58,7 +58,7 @@ class BatchPrices
                     'price' => $business->sellsAtMrp() ? $mrp : ($trade ?? $mrp),
                     'trade' => $trade,
                     'mrp' => $mrp,
-                    'cost' => $this->cost($product, $batches->all()),
+                    'floor' => $this->floor($product, $batches->all()),
                     'pieces' => (int) $batches->sum('pieces'),
                     'batches' => $batches->values()->all(),
                 ];
@@ -66,42 +66,73 @@ class BatchPrices
     }
 
     /**
-     * What a pack of these batches cost: the product's purchase rate, except
-     * for a batch that came in at a rate of its own. Where they differ, their
-     * average by how much is held of each.
+     * The least a pack of these batches may be sold for: the most that was
+     * paid for any of it still in stock. Bought at 36 and at 38, it is 38.
      *
      * @param  list<array<string, mixed>>  $batches
      */
-    public function cost(CompanyProduct $product, array $batches): ?Money
+    public function floor(CompanyProduct $product, array $batches): ?Money
     {
+        $most = null;
+
+        foreach ($batches as $batch) {
+            foreach ($batch['from'] as $lot) {
+                $rate = $this->rate($product, $lot);
+
+                if ($rate !== null && ($most === null || $rate->greaterThan($most))) {
+                    $most = $rate;
+                }
+            }
+        }
+
+        return $most ?? $product->purchase_rate;
+    }
+
+    /**
+     * What a pack sold out of these batches cost: what was paid for the very
+     * goods that leave, each batch giving its oldest delivery first. Sold out
+     * of deliveries at different rates, it is their average by quantity.
+     *
+     * @param  list<array<string, mixed>>  $batches  from {@see ExpiryWatch::batchesInStock()}
+     * @param  list<array{key: ?string, packs: int, loose: int}>  $parts  from {@see BatchAllocator::split()}
+     */
+    public function costOf(CompanyProduct $product, array $batches, array $parts): ?Money
+    {
+        $size = max(1, (int) $product->units_per_pack);
+        $lots = array_column($batches, 'from', 'key');
         $sum = '0';
         $pieces = 0;
         $rates = [];
 
-        foreach ($batches as $batch) {
-            $rate = $this->batchCost($product, $batch);
+        foreach ($parts as $part) {
+            $left = $part['packs'] * $size + $part['loose'];
+            // More than is held has no delivery; the sale is refused later.
+            $from = [...($lots[$part['key'] ?? ''] ?? []), ['pieces' => $left, 'rate' => null]];
 
-            if ($rate === null) {
-                return $product->purchase_rate;
+            foreach ($from as $lot) {
+                if (($n = min($left, $lot['pieces'])) < 1) {
+                    continue;
+                }
+
+                $rate = $this->rate($product, $lot) ?? Money::zero();
+                $rates[$rate->toDecimal()] = $rate;
+                $sum = bcadd($sum, bcmul($rate->toDecimal(), (string) $n, 2), 2);
+                $pieces += $n;
+                $left -= $n;
             }
-
-            $rates[$rate->toDecimal()] = $rate;
-            $sum = bcadd($sum, bcmul($rate->toDecimal(), (string) $batch['pieces'], 2), 2);
-            $pieces += $batch['pieces'];
         }
 
-        return match (true) {
-            count($rates) === 0 || $pieces < 1 => $product->purchase_rate,
-            count($rates) === 1 => reset($rates),
+        return match (count($rates)) {
+            0 => $product->purchase_rate,
+            1 => reset($rates),
             default => Money::of(bcadd(bcdiv($sum, (string) $pieces, 6), '0.005', 2)),
         };
     }
 
-    public function batchCost(CompanyProduct $product, array $batch): ?Money
+    /** What was paid for goods of one delivery; the product's rate where none is on file. */
+    private function rate(CompanyProduct $product, array $lot): ?Money
     {
-        $own = ($batch['own_cost'] ?? false) ? ($batch['unit_cost'] ?? null) : null;
-
-        return $own !== null && $own->isPositive() ? $own : $product->purchase_rate;
+        return $lot['rate']?->isPositive() ? $lot['rate'] : $product->purchase_rate;
     }
 
     /**

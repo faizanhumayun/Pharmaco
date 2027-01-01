@@ -47,7 +47,7 @@
             </div>
         </div>
 
-        {{-- Both printed under "Bill to" on the A4 invoice. --}}
+        {{-- Both printed under "Bill to" on the A4 invoice; the till slip prints the licence. --}}
         <div>
             <x-input-label for="pharmacy_address" value="Address" />
             <x-text-input id="pharmacy_address" x-model="form.address" type="text" class="mt-1 block w-full"
@@ -55,9 +55,11 @@
         </div>
 
         <div>
-            <x-input-label for="pharmacy_licence" value="Drug licence no." />
+            <x-input-label for="pharmacy_licence" value="Licence number" />
             <x-text-input id="pharmacy_licence" x-model="form.drug_licence_no" type="text" class="mt-1 block w-full"
                           placeholder="01-374-0006-1004839" maxlength="60" />
+            <p class="mt-1 text-xs text-gray-500">Printed on this customer's bills.</p>
+            <p class="mt-1 text-xs text-red-600" x-show="errors.drug_licence_no" x-cloak x-text="errors.drug_licence_no?.[0]"></p>
         </div>
 
         <div>

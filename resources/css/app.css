@@ -160,6 +160,26 @@ html { font-size: clamp(15px, 0.4vw + 9.9px, 17px); }
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }
+/* The logo on a bill, or the business's initials in its place. */
+.slip-logo { display: block; flex-shrink: 0; width: auto; height: auto; max-width: 42mm; max-height: 18mm; object-fit: contain; }
+.slip-initials { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; min-width: 14mm; height: 14mm; padding: 0 2mm;
+  border: 2px solid currentColor; border-radius: var(--radius-md); font-size: 7mm; font-weight: 700; line-height: 1; letter-spacing: 0.02em; }
+.slip-thermal .slip-logo { margin: 0 auto 2mm; max-width: 50mm; max-height: 16mm; }
+.slip-thermal .slip-initials { margin-bottom: 1.5mm; min-width: 11mm; height: 11mm; font-size: 5.5mm; }
+
+/* An A4 bill. On screen one sheet; printed, the pages printSlip() builds. */
+.a4-foot { padding-top: 1.25rem; }
+/* Small print: on every page, so each line of it costs an item. About 7pt. */
+.a4-warranty { font-size: 0.625rem; line-height: 1.35; }
+/* The bill footer from Settings: read by the customer, often in Urdu, which needs the size. */
+.a4-words { font-size: 1rem; line-height: 1.85; }
+.a4-sign { padding-top: 2.75rem; }
+#print-sheet .a4-page { display: flex; flex-direction: column; box-sizing: border-box; width: 210mm !important; height: 296.5mm; max-width: none;
+  margin: 0; padding: 12mm 14mm 10mm !important; break-after: page; break-inside: avoid; }
+#print-sheet .a4-page:last-child { break-after: auto; }
+#print-sheet .a4-body { flex: 1 1 0; min-height: 0; overflow: hidden; }
+#print-sheet .a4-foot { flex-shrink: 0; }
+
 .slip-thermal { font-weight: 600; font-size: 12.5px; line-height: 1.3; }
 .slip-thermal .text-\[11px\] { font-size: 12.5px; }
 .slip-thermal .text-\[10px\] { font-size: 11.5px; }

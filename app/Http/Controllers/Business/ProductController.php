@@ -9,6 +9,7 @@ use App\Domain\Stock\Actions\RecordStockMovements;
 use App\Domain\Stock\Actions\ResolveStockCount;
 use App\Domain\Stock\ExpiryWatch;
 use App\Domain\Stock\StockLedger;
+use App\Domain\Stock\CompanyStock;
 use App\Domain\Stock\SupplierRates;
 use App\Enums\DosageForm;
 use App\Enums\PackType;
@@ -64,7 +65,9 @@ class ProductController extends Controller
             ->when($request->boolean('short'), fn ($q) => $q->whereIn('id', $belowZero->all()))
             ->when($request->boolean('in_stock'), fn ($q) => $q->whereIn('id', $inStock->all()))
             ->search($request->query('q'))
-            ->when($request->query('company'), fn ($q, $id) => $q->where('company_id', $id))
+            ->when($request->query('company'), fn ($q, $id) => ($company = $companies->firstWhere('id', (int) $id))
+                ? $q->suppliedBy($company)
+                : $q->where('company_id', $id))
             ->when($request->query('form'), fn ($q, $form) => $q->where('dosage_form', $form))
             ->unless($request->boolean('inactive'), fn ($q) => $q->active())
             ->orderBy('brand_name');
@@ -103,8 +106,8 @@ class ProductController extends Controller
                 'inStock' => $matchingInStock->count(),
                 'packs' => (int) $matchingInStock->sum(fn ($id) => max(0, (int) ($onHand[$id] ?? 0))),
             ],
-            // For a product more than one supplier has delivered: the one
-            // with the best rate, and how many others there are.
+            // Who has delivered each: the one with the best rate, and how
+            // many others there are.
             'suppliers' => app(SupplierRates::class)->cheapestFirst($business, $products->getCollection()->modelKeys()),
         ]);
     }
@@ -183,6 +186,8 @@ class ProductController extends Controller
     {
         $this->authorize('viewProducts', $business);
 
+        $batchCompanies = Company::forBusiness($business)->pluck('name', 'id');
+
         return view('business.products.show', [
             'business' => $business,
             'product' => $product->load('company.account', 'lastImport.uploader'),
@@ -196,9 +201,10 @@ class ProductController extends Controller
             // The batches what is held can still be made of, oldest expiry
             // first, each with how it stands: expired, expiring or fine.
             'batches' => collect($watch->heldBatchesByProduct($business, [$product->id])->get($product->id, []))
+                ->flatMap(fn (array $batch) => app(CompanyStock::class)->shares($product, $batch))
                 ->map(fn (array $batch) => $batch + [
+                    'company' => $batchCompanies[$batch['company_id']] ?? '—',
                     'state' => $watch->stateFor($business, $batch['expires_on']),
-                    'value' => $watch->valueAtCost($product, $batch),
                 ]),
             // Every change made to the product by hand, newest first.
             'changes' => Activity::query()
@@ -228,7 +234,8 @@ class ProductController extends Controller
      * arrive from anyone: the same medicine is bought wherever it is in stock
      * or cheapest that week. So the list is read from the deliveries — each
      * company that has delivered it, with what they last charged — and the
-     * catalogue company is on it whether or not it has delivered yet.
+     * catalogue company is on it whether or not it has delivered yet. The
+     * placeholder for products with no supplier gives way to a real one.
      *
      * Cheapest first, so the best rate is the first thing read.
      *
@@ -269,7 +276,8 @@ class ProductController extends Controller
 
         $rows = $deliveries->map(fn ($movements) => $row($movements->first()->source->company, $movements));
 
-        if ($product->company !== null && ! $rows->has($product->company_id)) {
+        if ($product->company !== null && ! $rows->has($product->company_id)
+            && ($rows->isEmpty() || ! $product->company->isPlaceholder())) {
             $rows->put($product->company_id, $row($product->company, collect()));
         }
 

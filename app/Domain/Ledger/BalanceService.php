@@ -4,6 +4,7 @@ namespace App\Domain\Ledger;
 
 use App\Enums\AccountCode;
 use App\Enums\AccountType;
+use App\Enums\TransactionType;
 use App\Models\Account;
 use App\Models\Business;
 use App\Support\Money;
@@ -34,14 +35,19 @@ class BalanceService
             ->times($this->signFor($business, $code));
     }
 
-    /** How much an account and its sub-accounts moved between two dates, inclusive. */
+    /**
+     * How much an account and its sub-accounts moved between two dates, inclusive.
+     *
+     * @param  array<TransactionType>  $types  only what these events moved and still stands; none for everything
+     */
     public function movement(
         Business $business,
         AccountCode|string $code,
         Carbon|string $from,
         Carbon|string $to,
+        array $types = [],
     ): Money {
-        return $this->rawFor($business, $this->accountIds($business, $code), $from, $to)
+        return $this->rawFor($business, $this->accountIds($business, $code), $from, $to, $types)
             ->times($this->signFor($business, $code));
     }
 
@@ -206,12 +212,16 @@ class BalanceService
         array $accountIds,
         Carbon|string|null $from,
         Carbon|string|null $to,
+        array $types = [],
     ): Money {
         if ($accountIds === []) {
             return Money::zero();
         }
 
         $row = $this->baseQuery($business, $accountIds, $to, $from)
+            ->when($types !== [], fn ($q) => $q
+                ->whereIn('transactions.type', array_column($types, 'value'))
+                ->whereNull('transactions.reversed_by_id'))
             ->selectRaw('COALESCE(SUM(ledger_entries.debit), 0) as debits')
             ->selectRaw('COALESCE(SUM(ledger_entries.credit), 0) as credits')
             ->first();

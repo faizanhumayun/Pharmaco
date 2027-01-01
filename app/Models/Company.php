@@ -66,6 +66,15 @@ class Company extends Model
         return static::formatCode($highest + 1);
     }
 
+    /**
+     * The company the old POS import files products under when the file names
+     * nobody: not a supplier, so it gives way wherever a real one is known.
+     */
+    public function isPlaceholder(): bool
+    {
+        return $this->name === \App\Domain\Migration\OldPosPlan::NO_SUPPLIER;
+    }
+
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('is_active', true);

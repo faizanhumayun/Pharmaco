@@ -32,7 +32,7 @@ use Spatie\Activitylog\Models\Activity;
 class DeleteBusiness
 {
     /** What a cleared business keeps: who works there, and in what role. */
-    private const KEPT_ON_CLEAR = ['business_user', 'model_has_roles', 'model_has_permissions', 'roles'];
+    private const KEPT_ON_CLEAR = ['business_user', 'model_has_roles', 'model_has_permissions', 'roles', 'business_logos'];
 
     /**
      * Empties a business and leaves it standing.

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Business;
 
+use App\Domain\Businesses\Actions\SetBusinessLogo;
 use App\Domain\Businesses\Actions\SetPaymentMethods;
 use App\Domain\Businesses\Actions\UpdateBusiness;
 use App\Enums\AccentColour;
@@ -66,7 +67,7 @@ class SettingsController extends Controller
             ->with('status', 'Payment methods saved.');
     }
 
-    public function update(Request $request, Business $business, UpdateBusiness $action): RedirectResponse
+    public function update(Request $request, Business $business, UpdateBusiness $action, SetBusinessLogo $logo): RedirectResponse
     {
         $this->authorize('configure', $business);
 
@@ -88,7 +89,15 @@ class SettingsController extends Controller
             'pos_print' => ['nullable', 'boolean'],
             'pos_balance' => ['nullable', 'boolean'],
             'bill_show_generic' => ['nullable', 'boolean'],
+            'logo' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp', 'max:5120', 'dimensions:max_width=5000,max_height=5000'],
+            'remove_logo' => ['nullable', 'boolean'],
+        ], [
+            'logo.mimes' => 'The logo must be a PNG, JPG or WEBP picture.',
+            'logo.max' => 'The logo must be smaller than 5 MB.',
+            'logo.uploaded' => 'The logo could not be uploaded. Choose a smaller picture.',
+            'logo.dimensions' => 'The logo is too large. Choose a picture up to 5000 pixels wide and tall.',
         ]);
+        unset($data['logo'], $data['remove_logo']);
 
         // An unticked box sends nothing, and nothing means off.
         // Written in an editor: kept to line breaks, bold, italic and underline.
@@ -107,6 +116,10 @@ class SettingsController extends Controller
         }
 
         $action->handle($business, $data);
+
+        if ($request->hasFile('logo') || $request->boolean('remove_logo')) {
+            $logo->handle($business, $request->file('logo'), $request->user());
+        }
 
         // Back to the section that was saved, not to the top.
         return redirect()

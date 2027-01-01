@@ -689,12 +689,28 @@
                     </ul>
                 </div>
 
+                {{-- More than ten years off: asked about, and saved once confirmed. --}}
+                <div class="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+                     x-show="farExpiries.length" x-cloak>
+                    <p class="font-medium">These expiry dates are more than 10 years away. Check the packs:</p>
+                    <ul class="mt-1 list-disc pl-5">
+                        <template x-for="(row, n) in farExpiries" :key="n">
+                            <li x-text="row"></li>
+                        </template>
+                    </ul>
+                    <label class="mt-2 flex items-center gap-2 font-medium">
+                        <input type="checkbox" :checked="farConfirmed" x-on:change="farOk = $event.target.checked ? farExpiries.join('|') : ''"
+                               class="rounded border-gray-300 text-emerald-700 focus:ring-emerald-600">
+                        Yes, they are correct
+                    </label>
+                </div>
+
                 <div class="mt-5 flex items-center justify-end gap-3">
                     <button type="button" x-on:click="$dispatch('close-modal', 'confirm-delivery')"
                             class="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
                         Back
                     </button>
-                    <button type="submit" form="receive-form" :disabled="missingExpiry.length > 0"
+                    <button type="submit" form="receive-form" :disabled="missingExpiry.length > 0 || ! farConfirmed"
                             class="rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-gray-300">
                         Save delivery
                     </button>
@@ -787,6 +803,7 @@
     </div>
 
     @push('scripts')
+        @include('partials.far-expiry-script')
         <script>
             function receiveOrder({ searchUrl, companyId, lines, existingExtras, orderTotal, discount, invoice, outstanding }) {
                 return {
@@ -854,6 +871,17 @@
                             ...this.extras.filter(e => ! e.expires_on).map(e => e.label || e.brand_name),
                         ];
                     },
+
+                    /** Expiries too far off to be likely, each with its product. */
+                    get farExpiries() {
+                        return [
+                            ...this.received.filter(l => Number(l.packs) > 0).map(l => [l.label, l.expires_on]),
+                            ...this.extras.map(e => [e.label || e.brand_name, e.expires_on]),
+                        ].filter(([, month]) => window.farExpiry(month)).map(([name, month]) => name + ': ' + window.farExpiry(month));
+                    },
+                    // What was confirmed: a date changed afterwards is asked about again.
+                    farOk: '',
+                    get farConfirmed() { return this.farOk === this.farExpiries.join('|'); },
 
                     // The item being recorded in the modal.
                     change: { line: null, cartons: '', packs: '', note: '' },

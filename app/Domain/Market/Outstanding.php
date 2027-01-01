@@ -2,6 +2,7 @@
 
 namespace App\Domain\Market;
 
+use App\Domain\Ledger\BalanceService;
 use App\Models\Business;
 use App\Models\CollectionAllocation;
 use App\Models\Pharmacy;
@@ -20,6 +21,8 @@ use Illuminate\Support\Collection;
  */
 class Outstanding
 {
+    public function __construct(private readonly BalanceService $balances) {}
+
     /** Bills with something still owing, oldest first. */
     public function billsFor(Business $business, Pharmacy $pharmacy): Collection
     {
@@ -39,6 +42,25 @@ class Outstanding
             ->orderBy('id')
             ->get()
             ->each(fn (PosBill $bill) => $bill->setAttribute('collected', $this->collectedOn($bill)));
+    }
+
+    /**
+     * What a customer owes that is on no bill: pending from before the
+     * business started here. What is on their account, less their open bills.
+     *
+     * @param  ?Collection<int, PosBill>  $open  their open bills, when already read
+     */
+    public function beforeBills(Business $business, Pharmacy $pharmacy, ?Collection $open = null): Money
+    {
+        if ($pharmacy->account === null) {
+            return Money::zero();
+        }
+
+        $open ??= $this->billsFor($business, $pharmacy);
+        $left = $this->balances->asAt($business, $pharmacy->account->code)
+            ->minus(Money::sum($open->map(fn (PosBill $bill) => $this->onBill($bill))));
+
+        return $left->isPositive() ? $left : Money::zero();
     }
 
     /** What is still owed on one bill. */

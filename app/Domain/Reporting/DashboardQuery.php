@@ -31,15 +31,10 @@ class DashboardQuery
         $watch = app(\App\Domain\Stock\ExpiryWatch::class);
         $outstanding = app(\App\Domain\Market\Outstanding::class);
 
-        $costs = \App\Models\CompanyProduct::forBusiness($business)
-            ->pluck('purchase_rate', 'id');
-
         $expired = Money::zero();
         $expiring = Money::zero();
         $expiredCount = 0;
         $expiringCount = 0;
-
-        $perPack = \App\Models\CompanyProduct::forBusiness($business)->where('units_per_pack', '>', 1)->pluck('units_per_pack', 'id');
 
         /*
          * Batch by batch, each at what that batch alone is worth — the same
@@ -49,12 +44,13 @@ class DashboardQuery
          * Loose pieces count: a pharmacy's last few tablets of a batch are
          * still stock that is running out of time.
          */
-        foreach ($watch->heldBatchesByProduct($business) as $productId => $batches) {
-            $cost = Money::of($costs[$productId] ?? 0);
-            $piece = \App\Models\PosBillLine::piece($cost, max(1, (int) ($perPack[$productId] ?? 1)));
+        $companyStock = app(\App\Domain\Stock\CompanyStock::class);
+        $held = $watch->heldBatchesByProduct($business);
+        $products = \App\Models\CompanyProduct::forBusiness($business)->whereIn('id', $held->keys())->get()->keyBy('id');
 
+        foreach ($held as $productId => $batches) {
             foreach ($batches as $batch) {
-                $value = $cost->times($batch['packs'])->plus($piece->times($batch['loose'] ?? 0));
+                $value = Money::sum(collect($companyStock->shares($products[$productId], $batch))->pluck('value')->filter());
 
                 match ($watch->stateFor($business, $batch['expires_on'])) {
                     'expired' => [$expired = $expired->plus($value), $expiredCount++],

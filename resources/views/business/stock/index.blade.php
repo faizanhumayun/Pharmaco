@@ -188,6 +188,13 @@
                                         @if ($row['product']->generic_name)
                                             <div class="text-xs text-gray-500">{{ $row['product']->generic_name }}</div>
                                         @endif
+                                        {{-- One company's goods: the batches it delivered. --}}
+                                        @if ($company)
+                                            @foreach ($row['batches'] as $batch)
+                                                @continue ($batch['batch_no'] === null && $batch['expires_on'] === null)
+                                                <span class="block text-xs text-gray-500">Batch <span class="font-mono">{{ $batch['batch_no'] ?? '—' }}</span>{{ $batch['expires_on'] ? ' · '.$batch['expires_on']->format('M Y') : '' }} · {{ $row['product']->stockLabel($batch['packs'], $batch['loose']) }}{{ $batch['rate'] ? ' at '.$batch['rate']->format() : '' }}</span>
+                                            @endforeach
+                                        @endif
                                     </td>
                                     <td class="px-3 py-2 text-gray-600"><x-supplier-cell :product="$row['product']" :from="$suppliers->get($row['product']->id)" /></td>
                                     <td class="px-3 py-2 text-gray-600">{{ $row['product']->pack_size ?? '—' }}</td>

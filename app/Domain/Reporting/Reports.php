@@ -3,6 +3,7 @@
 namespace App\Domain\Reporting;
 
 use App\Domain\Market\Outstanding;
+use App\Domain\Stock\CompanyStock;
 use App\Domain\Stock\StockLedger;
 use App\Enums\OrderStatus;
 use App\Models\Business;
@@ -33,6 +34,7 @@ class Reports
     public function __construct(
         private readonly StockLedger $stock,
         private readonly Outstanding $outstanding,
+        private readonly CompanyStock $companyStock,
     ) {}
 
     /** @return array<string, array{title: string, group: string, about: string, dated: bool}> */
@@ -162,13 +164,15 @@ class Reports
             ->whereHas('return', $inPeriod)
             ->get()
             ->groupBy('company_product_id');
+        // Everyone who has delivered each product.
+        $suppliers = $this->companyStock->supplierNames($business);
 
         $rows = PosBillLine::forBusiness($business)
             ->whereHas('bill', $inPeriod)
             ->with('product.company')
             ->get()
             ->groupBy(fn (PosBillLine $l) => $l->company_product_id ?? 'x'.$l->name)
-            ->map(function ($lines) use ($back) {
+            ->map(function ($lines) use ($back, $suppliers) {
                 /** @var PosBillLine $first */
                 $first = $lines->first();
                 $returned = $back->get($first->company_product_id, collect());
@@ -177,7 +181,7 @@ class Reports
 
                 return [
                     'product' => $first->product?->label() ?? $first->name,
-                    'company' => $first->product?->company?->name ?? '—',
+                    'company' => $suppliers[$first->company_product_id ?? 0] ?? $first->product?->company?->name ?? '—',
                     'bills' => $lines->pluck('pos_bill_id')->unique()->count(),
                     'quantity' => $lines->sum('quantity'),
                     'loose' => $lines->sum('loose_quantity'),
@@ -395,6 +399,9 @@ class Reports
     {
         $onHand = $this->stock->onHandByProduct($business);
         $loose = $this->stock->looseByProduct($business);
+        $suppliers = $this->companyStock->supplierNames($business);
+        // At the rates it was bought at, as on the Stock page.
+        $worth = $reorderOnly ? collect() : $this->companyStock->valueByProduct($this->companyStock->byCompany($business));
 
         $rows = CompanyProduct::forBusiness($business)
             ->where('is_active', true)
@@ -402,7 +409,7 @@ class Reports
             ->with('company:id,name')
             ->orderBy('brand_name')
             ->get()
-            ->map(function (CompanyProduct $p) use ($onHand, $loose, $business) {
+            ->map(function (CompanyProduct $p) use ($onHand, $loose, $business, $suppliers, $worth) {
                 $held = (int) ($onHand[$p->id] ?? 0);
                 $pieces = (int) ($loose[$p->id] ?? 0);
                 $rate = $p->purchase_rate ?? Money::zero();
@@ -410,13 +417,13 @@ class Reports
                 return [
                     'product' => $p->label(),
                     'code' => $p->code ?? '',
-                    'company' => $p->company?->name ?? '—',
+                    'company' => $suppliers[$p->id] ?? $p->company?->name ?? '—',
                     'on_hand' => $held,
                     'loose' => $pieces,
                     'reorder_level' => (int) $p->reorder_level,
                     'short_by' => max(0, (int) $p->reorder_level - $held),
                     'rate' => $rate,
-                    'value' => $rate->times($held)->plus(PosBillLine::piece($rate, max(1, (int) $p->units_per_pack))->times($pieces)),
+                    'value' => $worth[$p->id] ?? Money::zero(),
                     'trade_value' => ($p->sellingPriceFor($business) ?? Money::zero())->times($held),
                 ];
             })
@@ -435,7 +442,7 @@ class Reports
             $columns[] = $this->col('short_by', 'Below level by', 'number');
             $columns[] = $this->col('rate', 'Purchase rate', 'money');
         } else {
-            $columns[] = $this->col('rate', 'Purchase rate', 'money');
+            $columns[] = $this->col('rate', 'Latest purchase rate', 'money');
             $columns[] = $this->col('value', 'Value at cost', 'money');
             $columns[] = $this->col('trade_value', $business->sellsAtMrp() ? 'Value at MRP' : 'Value at trade price', 'money');
         }

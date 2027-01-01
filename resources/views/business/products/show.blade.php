@@ -48,7 +48,7 @@
                             <table class="min-w-full divide-y divide-gray-200 text-sm">
                                 <thead class="sticky top-0 bg-gray-50">
                                     <tr>
-                                        @foreach ([['Batch','left'],['Expires','left'],['In stock','right'],['MRP','right'],...($seesCost ? [['At cost','right']] : []),['','right']] as [$h,$align])
+                                        @foreach ([['Batch','left'],['From','left'],['Expires','left'],['In stock','right'],['MRP','right'],...($seesCost ? [['Rate','right'],['At cost','right']] : []),['','right']] as [$h,$align])
                                             <th class="whitespace-nowrap px-3 py-2 text-xs font-semibold uppercase tracking-wide text-gray-500 text-{{ $align }} {{ $loop->first ? 'sm:px-6' : '' }} {{ $loop->last ? 'sm:px-6' : '' }}">{{ $h }}</th>
                                         @endforeach
                                     </tr>
@@ -57,10 +57,14 @@
                                     @foreach ($batches as $batch)
                                         <tr @class(['bg-red-50/60' => $batch['state'] === 'expired', 'bg-amber-50/50' => $batch['state'] === 'expiring'])>
                                             <td class="whitespace-nowrap px-3 py-2 font-mono text-gray-900 sm:px-6">{{ $batch['batch_no'] ?: '—' }}</td>
+                                            <td class="px-3 py-2 text-gray-900">{{ $batch['company'] }}</td>
                                             <td class="whitespace-nowrap px-3 py-2 text-gray-900">{{ $batch['expires_on']->format('M Y') }}</td>
                                             <td class="whitespace-nowrap px-3 py-2 text-right text-gray-900">{{ $product->stockLabel($batch['packs'], $batch['loose']) }}</td>
                                             <td @class(['whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums text-gray-900', 'font-semibold' => $batch['mrp'] !== null && ! ($product->mrp?->equals($batch['mrp']) ?? false)])>{{ ($batch['mrp'] ?? $product->mrp)?->format() ?? '—' }}</td>
-                                            @if ($seesCost) <td class="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums text-gray-900">{{ $batch['value']->format() }}</td> @endif
+                                            @if ($seesCost)
+                                                <td class="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums text-gray-900">{{ $batch['rate']?->format() ?? '—' }}</td>
+                                                <td class="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums text-gray-900">{{ $batch['value']?->format() ?? '—' }}</td>
+                                            @endif
                                             <td class="whitespace-nowrap px-3 py-2 text-right sm:px-6">
                                                 @if ($batch['state'] === 'expired')
                                                     <x-badge classes="bg-red-600 text-white ring-red-700/20">Expired</x-badge>

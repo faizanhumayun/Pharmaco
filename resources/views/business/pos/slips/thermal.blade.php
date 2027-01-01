@@ -5,9 +5,11 @@
     own line and the total is the biggest thing on the paper.
 --}}
 @php($rs = fn ($m) => $m->format())
+@php($customer = $customer ?? null)
 
 <div class="slip slip-thermal mx-auto w-[80mm] max-w-full bg-white p-5 text-gray-900 shadow-sm ring-1 ring-slate-200 print:m-0 print:w-full print:p-0 print:shadow-none print:ring-0">
     <div class="text-center">
+        @include('business.pos.slips.logo')
         <p class="text-base font-bold uppercase">{{ $business->name }}</p>
         @if ($business->address)
             <p class="text-[11px] leading-snug text-gray-600">{{ $business->address }}</p>
@@ -24,6 +26,9 @@
         </div>
         @if ($bill->customer_name)
             <div class="mt-0.5 truncate">{{ $bill->customer_name }}</div>
+        @endif
+        @if (filled($customer?->drug_licence_no))
+            <div class="mt-0.5 break-words">Licence no. {{ $customer->drug_licence_no }}</div>
         @endif
         <div class="mt-0.5 text-gray-600">Served by {{ $bill->creator->name }}</div>
     </div>

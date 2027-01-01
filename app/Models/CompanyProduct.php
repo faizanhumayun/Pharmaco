@@ -120,6 +120,26 @@ class CompanyProduct extends Model
         return $query->where('is_active', true);
     }
 
+    /**
+     * A company's products: those in its catalogue, and those it has
+     * delivered whoever's catalogue they sit in. The placeholder company
+     * keeps only what no company has delivered, unless what is filed under it
+     * is asked for too: some of that may have been sold before one did.
+     */
+    public function scopeSuppliedBy(Builder $query, Company $company, bool $orFiled = false): Builder
+    {
+        $delivered = fn (bool $byAnyone) => StockMovement::forBusiness($company->business_id)
+            ->where('type', \App\Enums\StockMovementType::Delivery)
+            ->where('source_type', (new Order)->getMorphClass())
+            ->unless($byAnyone, fn ($q) => $q->whereIn('source_id', Order::forBusiness($company->business_id)
+                ->where('company_id', $company->id)->select('id')))
+            ->select('company_product_id');
+
+        return $company->isPlaceholder() && ! $orFiled
+            ? $query->where('company_id', $company->id)->whereNotIn('id', $delivered(true))
+            : $query->where(fn (Builder $q) => $q->where('company_id', $company->id)->orWhereIn('id', $delivered(false)));
+    }
+
     public function scopeSearch(Builder $query, ?string $term): Builder
     {
         $term = trim((string) $term);

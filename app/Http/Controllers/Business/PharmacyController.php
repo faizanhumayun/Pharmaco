@@ -3,7 +3,10 @@
 namespace App\Http\Controllers\Business;
 
 use App\Domain\Ledger\BalanceService;
+use App\Domain\Market\Actions\RecordCustomerOpening;
 use App\Domain\Market\Outstanding;
+use App\Exceptions\LedgerException;
+use App\Http\Requests\Business\StoreCustomerOpeningRequest;
 use App\Domain\Pharmacies\Actions\CreatePharmacy;
 use App\Domain\Pharmacies\Actions\UpdatePharmacy;
 use App\Enums\AccountCode;
@@ -152,6 +155,26 @@ class PharmacyController extends Controller
         return back()->with('status', "{$pharmacy->name}'s details saved.");
     }
 
+    /** What the customer already owed when the business started here. */
+    public function openingDue(StoreCustomerOpeningRequest $request, Business $business, Pharmacy $pharmacy, RecordCustomerOpening $action): RedirectResponse
+    {
+        abort_if($pharmacy->business_id !== $business->id, 404);
+
+        $amount = Money::of(str_replace(',', '', $request->validated('due_amount')) ?: '0');
+        $how = $request->validated('due_how');
+
+        try {
+            $action->handle($business, $pharmacy, $amount, $how, $request->user(), $request->validated('due_note'));
+        } catch (LedgerException $e) {
+            return back()->withInput()->withErrors(['due_amount' => $e->getMessage()], 'openingDue');
+        }
+
+        return back()->with('status', sprintf(
+            $how === 'reduce' ? 'Rs. %s taken off what %s owes.' : 'Rs. %s added to what %s owes.',
+            $amount->format(), $pharmacy->name,
+        ));
+    }
+
     public function show(
         Request $request,
         Business $business,
@@ -239,6 +262,9 @@ class PharmacyController extends Controller
             ? $balances->asAt($business, $pharmacy->account->code)
             : Money::zero();
 
+        // Pending from before their first bill here.
+        $before = $outstanding->beforeBills($business, $pharmacy, $open->pluck('bill'));
+
         // Every bill of theirs, newest first, with what is still owing on
         // each — the same list the bill page shows beside one of them.
         $bills = PosBill::forBusiness($business)
@@ -269,6 +295,9 @@ class PharmacyController extends Controller
             'period' => $request->query('period'),
             'showReversals' => $showReversals,
             'open' => $open,
+            'before' => $before,
+            'openingDue' => app(RecordCustomerOpening::class)->recorded($pharmacy),
+            'unnamedDue' => app(RecordCustomerOpening::class)->unnamed($business),
             // Past the credit days agreed with them, which is the figure worth
             // chasing rather than the whole balance.
             'overdue' => Money::sum($open->filter(
@@ -288,7 +317,8 @@ class PharmacyController extends Controller
             'collectable' => [
                 'pharmacy_id' => $pharmacy->id,
                 'name' => $pharmacy->name,
-                'owed' => (float) Money::sum($open->pluck('owed'))->toDecimal(),
+                'owed' => (float) Money::sum($open->pluck('owed'))->plus($before)->toDecimal(),
+                'old' => (float) $before->toDecimal(),
                 'bills' => $open->map(fn ($row) => [
                     'id' => $row['bill']->id,
                     'ref' => $row['bill']->reference(),

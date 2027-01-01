@@ -9,10 +9,13 @@
                     open: null,
                     taking: null,
                     amount: '',
+                    // Whether an old pending amount, on no bill, is cleared before the bills.
+                    oldFirst: true,
 
                     collect(customer) {
                         this.taking = customer;
                         this.amount = '';
+                        this.oldFirst = true;
                         this.$nextTick(() => this.$refs.amount?.focus());
                     },
 
@@ -35,6 +38,15 @@
                     get applied() {
                         let left = Number(this.amount) || 0;
                         const rows = [];
+                        const old = this.taking?.old ?? 0;
+                        const payOld = () => {
+                            const applied = Math.min(left, old);
+                            if (applied <= 0) return;
+                            rows.push({ id: 'old', ref: 'Old pending amount', applied, settled: applied >= old });
+                            left -= applied;
+                        };
+
+                        if (this.oldFirst) payOld();
 
                         for (const bill of this.taking?.bills ?? []) {
                             if (left <= 0) break;
@@ -42,6 +54,8 @@
                             rows.push({ ...bill, applied, settled: applied >= bill.owed });
                             left -= applied;
                         }
+
+                        if (! this.oldFirst) payOld();
 
                         return rows;
                     },

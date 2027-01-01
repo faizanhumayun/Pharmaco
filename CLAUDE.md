@@ -261,7 +261,10 @@ cash, `owner_paid` the owner's own money, `is_opening` stock from before. What
 is settled on a bill is `settled()`, never `paid` alone.
 
 What a company was already owed is added from its page (`RecordOpeningDue`),
-off the owner's investment. Deliveries wrongly entered as purchases are moved
+off the owner's investment; what a customer already owed, from theirs
+(`RecordCustomerOpening`), onto it. A customer's old amount is on no bill:
+what is left of it is derived (`Outstanding::beforeBills()`), never stored. A
+payment to a company is corrected with `ChangeCompanyPayment`, on its own day. Deliveries wrongly entered as purchases are moved
 at `opening-stock` (`MoveDeliveriesToInvestment`), through `DayWriter`.
 A delivery's bill is corrected on the day it is on, never on today.
 
@@ -283,6 +286,30 @@ counted there, and moved to that company only if whoever counts says so
 it off the books. The report lists what was counted and nothing else. A product
 may be counted on one open audit at a time (`CompanyAuditItem::claimed()`).
 
+### Whose stock it is
+
+A product sits in one company's catalogue (`company_id`), but stock belongs to
+the company that delivered the batch. Ask `CompanyStock` for what is held from
+a company and `CompanyProduct::suppliedBy()` for its products; never group
+stock by `company_id`. It is derived from the deliveries, never stored. Stock
+with no delivery behind it is the catalogue company's. "Supplier not recorded"
+(`Company::isPlaceholder()`) gives way wherever a real supplier is known. Two
+companies sending the same batch number and expiry: the older delivery is taken
+to sell first. Each company's stock is valued at the rate it charged
+(`unit_cost` of its delivery). A company's sales are its own batches sold
+(`SoldFrom`), read the same way. Company audits go by `company_id` on purpose:
+a product has one place on the rack. A sale costs
+what was paid for the goods that leave (`BatchPrices::costOf()`), and nothing
+sells below the dearest rate still in stock (`BatchPrices::floor()`).
+
+### Bills on paper
+
+An A4 bill prints as pages `printSlip()` builds (`partials/print-portal`): the
+parts of `slips/a4` marked `data-a4` are measured and laid out so the warranty
+and signature end every page. Do not go back to a fixed or repeated foot: Chrome
+prints a tall one over the items. The logo is in `business_logos`, in the
+database so the online copy has it; without one, `Business::initials()`.
+
 ### Prices: pharmacy and distributor differ
 
 `Business::sellsAtMrp()` — a pharmacy sells at the MRP and has no selling price
@@ -291,8 +318,8 @@ as well as the MRP. Ask `CompanyProduct::sellingPriceFor($business)` for what a
 product sells at; never read `trade_price` directly to price a sale.
 
 **Batches can have prices of their own.** `stock_movements.mrp` / `trade_price`
-are empty when a batch goes by its product's price, and `own_cost` says it is
-costed at its own `unit_cost`. Read them only through `BatchPrices`, which
+are empty when a batch goes by its product's price, and `own_cost` says its
+rate is not the one its product goes by. Read them only through `BatchPrices`, which
 groups what is in stock by selling price; the till shows a row per group and
 the bill line sends that group's `price_key`. One product can therefore be on
 a bill twice, so anything about a bill's batches is keyed by bill line

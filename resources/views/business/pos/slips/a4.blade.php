@@ -92,10 +92,15 @@
     };
 @endphp
 
-<div class="slip mx-auto w-full max-w-[210mm] bg-white p-8 text-[13px] leading-snug text-gray-900 shadow-sm ring-1 ring-slate-200 print:m-0 print:max-w-none print:p-0 print:shadow-none print:ring-0">
-
+{{-- Printed as real A4 pages, each ending with the warranty and the signature:
+     printSlip() (partials/print-portal) lays the parts marked data-a4 out page
+     by page, measuring as it goes. On screen it is one long sheet. --}}
+<div data-reference="{{ $bill->reference() }}" class="slip a4-slip mx-auto w-full max-w-[210mm] bg-white p-8 text-[13px] leading-snug text-gray-900 shadow-sm ring-1 ring-slate-200 print:m-0 print:max-w-none print:p-0 print:shadow-none print:ring-0">
+    <div data-a4="head">
     {{-- Who is selling, under what licence. --}}
     <div class="flex items-start justify-between gap-6 border-b-2 border-gray-900 pb-3">
+        <div class="flex min-w-0 items-start gap-4">
+        @include('business.pos.slips.logo')
         <div class="min-w-0">
             <h1 class="text-2xl font-bold tracking-tight">{{ $business->name }}</h1>
             @if ($business->address)
@@ -121,6 +126,7 @@
                 </p>
             @endif
         </div>
+        </div>
 
         <div class="shrink-0 text-right">
             <p class="font-mono text-xs font-semibold uppercase tracking-wider text-gray-600">{{ $asNet ? 'Net bill' : 'Sales invoice' }}</p>
@@ -142,7 +148,7 @@
             @endif
             @if ($customer?->drug_licence_no || $customer?->phone)
                 <p class="font-mono text-xs">
-                    @if ($customer?->drug_licence_no) Licence {{ $customer->drug_licence_no }} @endif
+                    @if ($customer?->drug_licence_no) Licence no. {{ $customer->drug_licence_no }} @endif
                     @if ($customer?->drug_licence_no && $customer?->phone) · @endif
                     @if ($customer?->phone) Ph {{ $customer->phone }} @endif
                 </p>
@@ -159,10 +165,12 @@
         </dl>
     </div>
 
+    </div>
+
     {{-- The items. Whole packs and pieces out of a pack print as rows of their
          own on the plain invoice, each at its own rate, so quantity times rate
          is the amount beside it. --}}
-    <table class="mt-3 w-full border-collapse text-xs">
+    <table data-a4="items" class="mt-3 w-full border-collapse text-xs">
         <thead>
             <tr class="border-y border-gray-900 bg-gray-50 text-left align-bottom">
                 <th class="w-7 px-1 py-1.5 text-center font-semibold">S#</th>
@@ -292,7 +300,7 @@
         </tfoot>
     </table>
 
-    <div class="mt-4 flex items-start justify-between gap-6">
+    <div data-a4="totals" class="mt-4 flex items-start justify-between gap-6">
         <div class="min-w-0 max-w-sm space-y-2">
             <div>
                 <p class="font-mono text-[11px] uppercase tracking-wider text-gray-600">Amount in words</p>
@@ -300,7 +308,7 @@
             </div>
             {{-- The business's own words from Settings, the same foot as the
                  till slip, or the usual line. --}}
-            <div class="slip-words text-xs text-gray-600 [&_ol]:list-decimal [&_ol]:pl-4 [&_ul]:list-disc [&_ul]:pl-4">{!! $business->receiptFooter('Please quote the invoice number when paying.') !!}</div>
+            <div class="slip-words a4-words text-gray-900 [&_ol]:list-decimal [&_ol]:pl-4 [&_ul]:list-disc [&_ul]:pl-4">{!! $business->receiptFooter('Please quote the invoice number when paying.') !!}</div>
         </div>
 
         {{-- The money, top to bottom the way it is worked out. --}}
@@ -338,15 +346,5 @@
         </dl>
     </div>
 
-    {{-- The warranty, in the business's own words from Settings. --}}
-    @if (filled($business->invoice_warranty))
-        <div class="mt-5 border-t border-gray-300 pt-2">
-            <p class="font-mono text-[11px] uppercase tracking-wider text-gray-600">Warranty</p>
-            <p class="text-xs leading-relaxed">{!! nl2br(e($business->invoice_warranty)) !!}</p>
-        </div>
-    @endif
-
-    <div class="mt-12 flex items-end justify-end text-xs text-gray-600">
-        <div class="w-56 border-t border-gray-500 pt-1 text-center">Sign / stamp — for {{ $business->name }}</div>
-    </div>
+    <div data-a4="foot" class="a4-foot">@include('business.pos.slips.a4-foot')</div>
 </div>

@@ -2,6 +2,7 @@
 
 namespace App\Domain\Pos;
 
+use App\Domain\Stock\BatchAllocator;
 use App\Domain\Stock\BatchPrices;
 use App\Domain\Stock\BillBatches;
 use App\Domain\Stock\ExpiryWatch;
@@ -24,6 +25,7 @@ class BillLines
     public function __construct(
         private readonly ExpiryWatch $expiry,
         private readonly BatchPrices $prices,
+        private readonly BatchAllocator $allocator,
     ) {}
 
     /**
@@ -82,10 +84,13 @@ class BillLines
      * @param  array<int|string, string>  $knownCosts  unit cost by product id, and by "product id|price key",
      *                                                 for lines that were already on the bill
      * @param  PosBill|null  $editing  the bill being corrected: what it took is there to be sold again
-     * @return array{lines: array<int, array<string, mixed>>, total: Money, cost: Money}
+     * @param  string|null  $day  the day of the sale, Y-m-d; today when not said
+     * @return array{lines: array<int, array<string, mixed>>, total: Money, cost: Money, floor: Money} floor is the least the bill may come to
      */
-    public function build(Business $business, array $items, array $knownCosts = [], ?PosBill $editing = null): array
+    public function build(Business $business, array $items, array $knownCosts = [], ?PosBill $editing = null, ?string $day = null): array
     {
+        $day ??= ($editing?->business_date ?? $business->today())->toDateString();
+
         if ($items === []) {
             throw new LedgerException('Add at least one item to the bill.');
         }
@@ -99,6 +104,7 @@ class BillLines
         $lines = [];
         $total = Money::zero();
         $cost = Money::zero();
+        $least = Money::zero();
 
         foreach ($items as $item) {
             $product = $products->get($item['product_id'] ?? 0);
@@ -149,22 +155,29 @@ class BillLines
             $priced = $group ?? ($groups->count() === 1 ? $groups->first() : null);
             $unitPrice = Money::of($item['unit_price'] ?? $priced['price'] ?? $product->sellingPriceFor($business) ?? 0);
 
-            // Only what was paid for the goods counts as their cost. A line
-            // that was already on the bill keeps the cost it was sold at.
+            $batch = filled($item['batch'] ?? null) ? (string) $item['batch'] : null;
+
+            // Only what was paid for the goods counts as their cost: the
+            // deliveries this sale empties, split as the stock side will. A
+            // line that was already on the bill keeps the cost it was sold at.
             $known = $knownCosts[$at] ?? ($group === null ? ($knownCosts[$product->id] ?? null) : null);
             $unitCost = $known !== null
                 ? Money::of($known)
-                : ($priced['cost'] ?? $product->purchase_rate ?? Money::zero());
+                : ($priced === null ? $product->purchase_rate : $this->prices->costOf($product, $priced['batches'], $this->allocator->split(
+                    $product->label(), $priced['batches'], $size, $quantity, $loose, $day, $batch,
+                ))) ?? Money::zero();
+            $floor = $known !== null ? $unitCost : ($priced['floor'] ?? $unitCost);
 
             /*
-             * Never below what it cost. A price typed at the counter is the
+             * Never below what the stock cost: the dearest of it, so a price
+             * is safe whichever delivery the goods come from. A price typed at the counter is the
              * one figure on a bill that nothing else checks. Refused here
              * rather than only in the till, because a rule the browser keeps
              * is not a rule.
              */
-            if ($unitCost->isPositive() && $unitPrice->lessThan($unitCost)) {
+            if ($floor->isPositive() && $unitPrice->lessThan($floor)) {
                 throw new LedgerException(
-                    "{$product->brand_name}: the price of Rs. {$unitPrice->format()} is less than the purchase price of Rs. {$unitCost->format()}."
+                    "{$product->brand_name}: the price of Rs. {$unitPrice->format()} is less than the purchase price of Rs. {$floor->format()}."
                 );
             }
 
@@ -182,7 +195,7 @@ class BillLines
                 'unit_cost' => $unitCost->toDecimal(),
                 'line_total' => $lineTotal->toDecimal(),
                 'pick' => [
-                    'batch' => filled($item['batch'] ?? null) ? (string) $item['batch'] : null,
+                    'batch' => $batch,
                     'only' => $group === null ? null : array_column($group['batches'], 'key'),
                 ],
             ];
@@ -190,8 +203,10 @@ class BillLines
             $total = $total->plus($lineTotal);
             $cost = $cost->plus($unitCost->times($quantity))
                 ->plus(PosBillLine::piece($unitCost, $size)->times($loose));
+            $least = $least->plus($floor->times($quantity))
+                ->plus(PosBillLine::piece($floor, $size)->times($loose));
         }
 
-        return ['lines' => array_values($lines), 'total' => $total, 'cost' => $cost];
+        return ['lines' => array_values($lines), 'total' => $total, 'cost' => $cost, 'floor' => $least];
     }
 }

@@ -257,6 +257,7 @@ Route::middleware(['auth', 'business'])
         Route::get('companies/{company}/bills/{purchaseLine}', [CompanyController::class, 'bill'])->name('companies.bill');
         // Money paid to a company against its pending balance.
         Route::post('companies/{company}/pay', [CompanyController::class, 'pay'])->name('companies.pay');
+        Route::put('companies/{company}/payments', [CompanyController::class, 'changePayment'])->name('companies.payments.update');
         // What it was already owed when the business started here.
         Route::post('companies/{company}/opening-due', [CompanyController::class, 'openingDue'])->name('companies.opening-due');
         // Switched off (a company entered twice, or no longer bought from) or back on.
@@ -368,6 +369,8 @@ Route::middleware(['auth', 'business'])
         Route::post('pharmacies', [PharmacyController::class, 'store'])->name('pharmacies.store');
         Route::get('pharmacies/{pharmacy}', [PharmacyController::class, 'show'])->name('pharmacies.show');
         Route::put('pharmacies/{pharmacy}', [PharmacyController::class, 'update'])->name('pharmacies.update');
+        // What it already owed when the business started here.
+        Route::post('pharmacies/{pharmacy}/opening-due', [PharmacyController::class, 'openingDue'])->name('pharmacies.opening-due');
 
         Route::get('expenses', [ExpenseCategoryController::class, 'index'])->name('expenses.index');
         Route::post('expenses', [ExpenseCategoryController::class, 'store'])->name('expenses.store');

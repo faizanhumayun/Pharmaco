@@ -22,6 +22,8 @@ enum TransactionType: string
     case OpeningStock = 'OPENING_STOCK';
     // What a company was already owed when the business started here.
     case CompanyOpening = 'COMPANY_OPENING';
+    // What a customer already owed when the business started here.
+    case CustomerOpening = 'CUSTOMER_OPENING';
 
     case SaleCash = 'SALE_CASH';
     case SaleCredit = 'SALE_CREDIT';
@@ -56,6 +58,7 @@ enum TransactionType: string
             self::PurchaseByOwner => 'Purchase paid by the owner',
             self::OpeningStock => 'Opening stock',
             self::CompanyOpening => 'Starting balance',
+            self::CustomerOpening => 'Old pending amount',
             self::SaleCash => 'Cash sale',
             self::SaleCredit => 'Credit sale',
             self::SalesReturn => 'Sales return',

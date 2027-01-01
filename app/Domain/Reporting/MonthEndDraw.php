@@ -4,6 +4,7 @@ namespace App\Domain\Reporting;
 
 use App\Domain\Ledger\BalanceService;
 use App\Enums\AccountCode;
+use App\Enums\TransactionType;
 use App\Models\Business;
 use App\Support\Money;
 use Illuminate\Support\Carbon;
@@ -43,8 +44,11 @@ class MonthEndDraw
         $netProfit = $position->retainedProfit()->minus($earlier->retainedProfit());
 
         $stock = $move(AccountCode::Stock);
-        $market = $move(AccountCode::MarketReceivables);
-        $companies = $move(AccountCode::CompanyPayables);
+        // Old amounts put in this month were owed before it: not this month's doing.
+        $old = fn (AccountCode $code, TransactionType $type) => $this->balances->movement(
+            $business, $code, $from->toDateString(), $end, [$type]);
+        $market = $move(AccountCode::MarketReceivables)->minus($old(AccountCode::MarketReceivables, TransactionType::CustomerOpening));
+        $companies = $move(AccountCode::CompanyPayables)->minus($old(AccountCode::CompanyPayables, TransactionType::CompanyOpening));
 
         // Profit that did not become money this month.
         $inStock = $up($stock);

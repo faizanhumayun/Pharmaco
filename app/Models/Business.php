@@ -358,6 +358,19 @@ class Business extends Model
         return ! in_array($column, $this->invoice_hidden_columns ?? [], true);
     }
 
+    public function logo(): HasOne
+    {
+        return $this->hasOne(BusinessLogo::class);
+    }
+
+    /** "AH Distributors" is AD: what stands where a logo would. */
+    public function initials(): string
+    {
+        preg_match_all('/(?<![\p{L}\p{N}])[\p{L}\p{N}]/u', $this->name, $m);
+
+        return mb_strtoupper(implode('', array_slice($m[0], 0, 2)));
+    }
+
     /** What a bill prints on here — the choice made, or the usual one. */
     public function receiptFormat(): ReceiptFormat
     {

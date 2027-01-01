@@ -20,7 +20,7 @@ class SupplierRates
 {
     /**
      * Per product, every supplier that has delivered it, cheapest first.
-     * Only products with more than one supplier are returned.
+     * Products nobody has delivered are left out.
      *
      * @param  array<int, int>  $ids
      * @return Collection<int, Collection<int, array{company: Company, rate: ?\App\Support\Money}>>
@@ -56,6 +56,6 @@ class SupplierRates
                 ->map(fn ($rows, $companyId) => ['company' => $companies[$companyId], 'rate' => $rows->last()->unit_cost])
                 ->sortBy(fn ($r) => $r['rate'] === null ? PHP_FLOAT_MAX : (float) $r['rate']->toDecimal())
                 ->values())
-            ->filter(fn (Collection $rows) => $rows->count() > 1);
+            ->filter(fn (Collection $rows) => $rows->isNotEmpty());
     }
 }

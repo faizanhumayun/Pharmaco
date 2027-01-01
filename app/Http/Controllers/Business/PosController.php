@@ -167,7 +167,8 @@ class PosController extends Controller
                         'price' => (float) ($g['price']?->toDecimal() ?? 0),
                         'trade' => (float) ($g['trade']?->toDecimal() ?? 0),
                         'mrp' => (float) ($g['mrp']?->toDecimal() ?? 0),
-                        'cost' => (float) ($g['cost']?->toDecimal() ?? 0),
+                        // The till only asks it how low a price may go.
+                        'cost' => (float) ($g['floor']?->toDecimal() ?? 0),
                         'batches' => $batches,
                         'expires_label' => $soonest['exp'] ?? null,
                         'expiry_state' => $soonest['state'] ?? null,
@@ -416,6 +417,11 @@ class PosController extends Controller
             // Checked here too: a bill saved a moment before the net bill was
             // withdrawn would otherwise still be shown as one.
             'net' => $business->offersNetBill() && (bool) ($flash['net'] ?? false),
+            // For the bill's own print, whether or not the balance was asked for.
+            'customer' => $bill->customer_name === null ? null : Pharmacy::forBusiness($business)
+                ->where('name', $bill->customer_name)
+                ->with('account')
+                ->first(),
             'account' => ($flash['balance'] ?? false) ? $this->accountFor($business, $bill, $balances) : null,
         ];
     }
@@ -498,12 +504,12 @@ class PosController extends Controller
         $net = $business->offersNetBill()
             && ($request->has('net') ? $request->boolean('net') : $posBill->as_net_bill);
 
-        // A sheet is addressed to somebody, and says what their account stands
-        // at. A slip is not, so neither is looked up for one.
+        // Who the bill is for: every paper prints their licence number, and a
+        // sheet also says what their account stands at.
         $customer = null;
         $owed = null;
 
-        if (($format === ReceiptFormat::A4 || $net) && $posBill->customer_name !== null) {
+        if ($posBill->customer_name !== null) {
             $customer = Pharmacy::forBusiness($business)
                 ->where('name', $posBill->customer_name)
                 ->with('account')

@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Business;
 
+use App\Domain\Stock\CompanyStock;
 use App\Domain\Stock\ExpiryWatch;
 use App\Http\Controllers\Controller;
 use App\Models\Business;
+use App\Models\Company;
 use App\Models\CompanyProduct;
 use App\Support\Money;
 use Illuminate\Contracts\View\View;
@@ -27,6 +29,7 @@ class ExpiringStockController extends Controller
         Request $request,
         Business $business,
         ExpiryWatch $watch,
+        CompanyStock $companyStock,
     ): View {
         $this->authorize('viewProducts', $business);
 
@@ -45,14 +48,16 @@ class ExpiringStockController extends Controller
 
         $products = CompanyProduct::forBusiness($business)
             ->whereIn('id', $held->keys())
-            ->with('company:id,name')
             ->get()
             ->keyBy('id');
+
+        // A batch goes back to the company that delivered it.
+        $companies = Company::forBusiness($business)->pluck('name', 'id');
 
         // One row per batch, valued at the packs in that batch alone: a product
         // with an expired carton and a fresh one is not all a loss.
         $rows = $held
-            ->flatMap(function (array $batches, int $id) use ($products, $today, $watch) {
+            ->flatMap(function (array $batches, int $id) use ($products, $today, $companyStock, $companies) {
                 $product = $products->get($id);
 
                 if ($product === null) {
@@ -61,17 +66,23 @@ class ExpiringStockController extends Controller
 
                 return array_map(fn (array $batch) => [
                     'product' => $product,
+                    'company' => $companies[$batch['company_id']] ?? null,
                     'expires_on' => $batch['expires_on'],
                     // Whole days, signed: negative once the date has passed.
-                    'days' => (int) $today->copy()->startOfDay()->diffInDays($batch['expires_on'], false),
+                    // Not Carbon's diffInDays() or a timestamp: a shop on 32-bit
+                    // Windows has none past January 2038, and the page failed.
+                    'days' => (int) date_diff(
+                        date_create($today->toDateString()),
+                        date_create($batch['expires_on']->toDateString()),
+                    )->format('%r%a'),
                     'packs' => $batch['packs'],
                     // Pieces out of an opened pack that belong to this batch.
                     'loose' => $batch['loose'],
                     'batch_no' => $batch['batch_no'] ?? null,
-                    'value' => $watch->valueAtCost($product, $batch),
-                ], $batches);
+                    'value' => $batch['value'] ?? Money::zero(),
+                ], array_merge(...array_map(fn (array $batch) => $companyStock->shares($product, $batch), $batches)));
             })
-            ->sortBy(fn (array $row) => $row['expires_on']->timestamp)
+            ->sortBy(fn (array $row) => $row['expires_on']->toDateString())
             ->values();
 
         // Expired is never narrowed by the window: a loss is a loss however old.
@@ -92,7 +103,7 @@ class ExpiringStockController extends Controller
 
         $listed = ($show === 'expired' ? $expired : $near)
             ->filter(fn (array $row) => ($product === '' || str_contains(mb_strtolower($row['product']->label().' '.$row['product']->code), $product))
-                && ($company === '' || str_contains(mb_strtolower((string) $row['product']->company?->name), $company))
+                && ($company === '' || str_contains(mb_strtolower((string) $row['company']), $company))
                 && ($batch === '' || str_contains(mb_strtolower((string) $row['batch_no']), $batch)))
             ->values();
 
@@ -109,7 +120,7 @@ class ExpiringStockController extends Controller
             'loss' => Money::sum($expired->pluck('value')),
             // Returns go back company by company, so the loss is owed back that way.
             'lossByCompany' => $expired
-                ->groupBy(fn (array $row) => $row['product']->company?->name ?? '—')
+                ->groupBy(fn (array $row) => $row['company'] ?? '—')
                 ->map(fn ($rows) => [
                     'packs' => $rows->sum('packs'),
                     'value' => Money::sum($rows->pluck('value')),

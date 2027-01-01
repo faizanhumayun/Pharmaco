@@ -159,7 +159,7 @@
                                        class="font-medium text-gray-900 hover:text-emerald-700">{{ $row['product']->label() }}</a>
                                     <span class="block font-mono text-xs text-gray-400">{{ $row['product']->code }}</span>
                                 </td>
-                                <td class="px-4 py-2 text-gray-600">{{ $row['product']->company?->name ?? '—' }}</td>
+                                <td class="px-4 py-2 text-gray-600">{{ $row['company'] ?? '—' }}</td>
                                 <td class="whitespace-nowrap px-4 py-2 {{ $gone ? 'font-semibold text-red-800' : 'text-gray-900' }}">
                                     {{ $row['expires_on']->format('M Y') }}
                                     @if ($row['batch_no'])

@@ -95,13 +95,11 @@ class GoodsReceived
      * received. Sales at the till less goods that came back, each at the cost
      * it was sold at, with loose pieces counted as their share of a pack.
      */
-    /** @param  array<int, int>|null  $only  product ids, for one company's goods */
-    public function soldValue(Business $business, ?Carbon $from, ?array $only = null): Money
+    public function soldValue(Business $business, ?Carbon $from): Money
     {
         return \App\Models\StockMovement::forBusiness($business)
             ->whereIn('type', [\App\Enums\StockMovementType::Sale, \App\Enums\StockMovementType::SaleReturn])
             ->when($from, fn ($q) => $q->where('business_date', '>=', $from->toDateString()))
-            ->when($only !== null, fn ($q) => $q->whereIn('company_product_id', $only))
             // Summed per product and cost in the database: a pharmacy with a
             // year of bills has a hundred thousand movements, far too many to
             // load one by one. The sum is linear, so a group gives the same
@@ -181,10 +179,10 @@ class GoodsReceived
      *
      * @return Collection<int, int>
      */
-    public function packsReceived(Business $business, ?Carbon $from): Collection
+    public function packsReceived(Business $business, ?Carbon $from, ?int $companyId = null): Collection
     {
         return OrderReceiptLine::query()
-            ->whereIn('order_id', $this->received($business, $from, null)->select('id'))
+            ->whereIn('order_id', $this->received($business, $from, $companyId)->select('id'))
             ->whereNotNull('company_product_id')
             ->where('packs', '>', 0)
             ->groupBy('company_product_id')

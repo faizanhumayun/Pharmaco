@@ -26,12 +26,14 @@ class CompanyAuditSchedule
     /**
      * An inactive company is left out of the round, unless an audit of it is
      * still open and has to be finished: its products are counted in the
-     * audit of whichever company's rack they are on. The company list asks
-     * for every company, for the stock each one holds.
+     * audit of whichever company's rack they are on.
+     *
+     * Goes by the company a product is filed under, not by who delivered it
+     * (CompanyStock): a product has one place on the rack, and is counted there.
      *
      * @return Collection<int, array<string, mixed>>
      */
-    public function for(Business $business, bool $withInactive = false): Collection
+    public function for(Business $business): Collection
     {
         $today = $business->today();
         $pieces = $this->stock->piecesByProduct($business)->filter(fn ($p) => (int) $p !== 0);
@@ -72,7 +74,7 @@ class CompanyAuditSchedule
                     'open' => $mine->first(fn (CompanyAudit $a) => in_array($a->status, [CompanyAudit::COUNTING, CompanyAudit::SUBMITTED], true)),
                 ];
             })
-            ->filter(fn ($r) => $withInactive || $r['company']->is_active || $r['open'] !== null)
+            ->filter(fn ($r) => $r['company']->is_active || $r['open'] !== null)
             // Due first, the longest overdue first among them, then by value.
             ->sortBy(fn ($r) => [$r['due'] ? 0 : 1, $r['last']?->business_date?->timestamp ?? 0, -(float) $r['value']->toDecimal()])
             ->values();

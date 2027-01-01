@@ -1,5 +1,6 @@
 {{--
-    A product's supplier, in a list. Delivered by more than one: the one with
+    A product's supplier, in a list: whoever delivered it, or its catalogue's
+    company where nobody has yet. Delivered by more than one: the one with
     the best rate, a count of the others, and the others listed on hover over
     the count. The list is placed on the screen, not in the table, so a
     scrolling table never cuts it off.
@@ -9,6 +10,7 @@
 @if ($from)
     @php($best = $from->first())
     <span>{{ $best['company']->name }}</span>
+    @if ($from->count() > 1)
     <span x-data="{ open: false, x: 0, y: 0 }" class="inline-block">
         <button type="button"
                 x-on:mouseenter="const r = $el.getBoundingClientRect(); x = r.left; y = r.bottom + 4; open = true"
@@ -30,7 +32,8 @@
             </div>
         </template>
     </span>
-    @if ($costs && $best['rate'])
+    @endif
+    @if ($costs && $best['rate'] && $from->count() > 1)
         <div class="text-xs text-emerald-700">Best rate {{ $best['rate']->format() }}</div>
     @endif
 @else

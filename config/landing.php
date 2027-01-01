@@ -123,6 +123,7 @@ return [
                     'A statement for every pharmacy',
                     'What a customer already owed when you started, added from their page and collected like any bill',
                     'Ageing and overdue totals',
+                    'The trade price a customer was last charged, with its date and bill number, shown when you point at the price and used with one click',
                     'Collections applied to the specific bills they pay',
                     'A4 invoices with batch, both drug licences, previous balance, and the Drugs Act warranty and signature on every page',
                     'Generic names on products, suggested as you type, and printed on bills when switched on',

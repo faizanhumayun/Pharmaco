@@ -141,7 +141,6 @@
                 </div>
             @endif
         </div>
-        </div>
 
         @if ($dayClosed)
             <p class="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">

@@ -405,34 +405,41 @@
 
             {{-- The bill. --}}
             <section class="flex min-h-0 flex-col overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
-                {{-- Which bill, and who it is for. --}}
-                <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 px-4 py-3">
-                    <p class="flex items-baseline gap-3">
-                        <span class="{{ $label }} text-slate-500">{{ $editing ? 'Correcting bill' : 'Bill' }}</span>
-                        <span class="font-mono text-xl font-semibold tabular-nums text-emerald-700">{{ $editing?->reference() ?? $billReference }}</span>
+                {{-- Which bill, and who it is for. One row whatever is in it: each
+                     label sits over its value, and a long name is cut short
+                     rather than pushing the booker onto a second row. --}}
+                <div class="flex shrink-0 flex-wrap items-stretch justify-between gap-3 px-4 py-3 md:flex-nowrap">
+                    <p class="flex shrink-0 flex-col justify-center">
+                        <span class="{{ $label }} whitespace-nowrap text-slate-500">{{ $editing ? 'Correcting bill' : 'Bill' }}</span>
+                        <span class="font-mono text-xl font-semibold leading-tight tabular-nums text-emerald-700">{{ $editing?->reference() ?? $billReference }}</span>
                     </p>
 
-                    <button type="button" x-on:click="openCustomers()"
-                            class="flex max-w-full items-center gap-3 rounded-lg border border-slate-300 px-4 py-2.5 text-left hover:border-emerald-700">
-                        <span class="{{ $label }} text-slate-500">Customer</span>
-                        <span class="truncate text-sm font-semibold"
-                              :class="customer ? 'text-slate-900' : @js($walkIns ? 'text-slate-900' : 'text-amber-700')"
-                              x-text="customer || @js($walkIns ? 'Walk-in customer' : 'Select a customer')"></span>
-                        <span class="truncate text-sm" :class="owes > 0 || credit > 0 ? 'text-amber-700' : 'text-slate-500'"
-                              x-text="customer
-                                  ? (credit > 0 ? 'New pending Rs. ' + money(owes + credit) : (owes > 0 ? 'Pending Rs. ' + money(owes) : 'No pending amount'))
-                                  : 'No account'"></span>
+                    <button type="button" x-on:click="openCustomers()" :title="customer || null"
+                            class="flex min-w-0 max-w-full items-center gap-3 rounded-lg border border-slate-300 px-3 py-1.5 text-left hover:border-emerald-700">
+                        <span class="min-w-0">
+                            <span class="flex items-baseline gap-2 whitespace-nowrap">
+                                <span class="{{ $label }} text-slate-500">Customer</span>
+                                {{-- What they owed before this bill; the bill itself is not in it. --}}
+                                <span class="text-xs" :class="customer && owes > 0 ? 'font-semibold text-amber-700' : 'text-slate-500'"
+                                      x-text="customer
+                                          ? (owes > 0 ? 'Previous pending Rs. ' + money(owes) : 'No pending amount')
+                                          : 'No account'"></span>
+                            </span>
+                            <span class="block truncate text-sm font-semibold"
+                                  :class="customer ? 'text-slate-900' : @js($walkIns ? 'text-slate-900' : 'text-amber-700')"
+                                  x-text="customer || @js($walkIns ? 'Walk-in customer' : 'Select a customer')"></span>
+                        </span>
                         <span class="shrink-0 text-xs text-slate-500">▾</span>
                     </button>
 
                     {{-- A distributor's order is booked by a salesman; his name
                          goes on the A4 invoice. --}}
                     @unless ($business->sellsAtMrp())
-                        <label class="flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-1.5 focus-within:border-emerald-700">
-                            <span class="{{ $label }} text-slate-500">Booker</span>
+                        <label class="block shrink-0 rounded-lg border border-slate-300 px-3 py-1.5 focus-within:border-emerald-700">
+                            <span class="{{ $label }} block text-slate-500">Booker</span>
                             <input x-model="booker" type="text" list="till-bookers" maxlength="80" autocomplete="off"
                                    placeholder="Who booked it"
-                                   class="w-36 border-0 p-1 text-sm font-semibold text-slate-900 focus:ring-0">
+                                   class="block w-32 border-0 p-0 text-sm font-semibold text-slate-900 focus:ring-0">
                             <datalist id="till-bookers">
                                 @foreach ($bookers as $name) <option value="{{ $name }}"></option> @endforeach
                             </datalist>
@@ -548,15 +555,41 @@
 
                             {{-- The price can be typed over; it only looks like a
                                  box once the pointer or the cursor is on it. --}}
-                            <input type="text" inputmode="decimal" x-model.number="line.price" x-on:focus="$el.select()"
-                                   x-on:change="raiseToCost(line)" x-on:keydown.enter.prevent="$event.target.blur()"
-                                   :title="line.mrp > 0 && Number(line.price) !== Number(line.mrp)
-                                       ? 'MRP is ' + money(line.mrp) + '. Type to change the price.'
-                                       : 'Price of one pack. Type to change it.'"
-                                   :class="belowCost(line.price, line.cost)
-                                       ? 'border-red-400 bg-red-50 text-red-800 focus:border-red-500 focus:ring-red-500'
-                                       : 'border-transparent bg-transparent text-slate-900 hover:border-slate-300 focus:border-emerald-700 focus:ring-emerald-600'"
-                                   class="w-full rounded-lg px-1 py-1.5 text-right font-mono text-sm tabular-nums">
+                            <span class="relative min-w-0" x-data="{ over: false, typing: false }"
+                                  x-on:mouseenter="over = true" x-on:mouseleave="over = false"
+                                  x-on:focusin="typing = true" x-on:focusout="typing = false">
+                                <input type="text" inputmode="decimal" x-model.number="line.price" x-on:focus="$el.select()"
+                                       x-on:change="raiseToCost(line)" x-on:keydown.enter.prevent="$event.target.blur()"
+                                       :title="lastSold ? null : line.mrp > 0 && Number(line.price) !== Number(line.mrp)
+                                           ? 'MRP is ' + money(line.mrp) + '. Type to change the price.'
+                                           : 'Price of one pack. Type to change it.'"
+                                       :class="belowCost(line.price, line.cost)
+                                           ? 'border-red-400 bg-red-50 text-red-800 focus:border-red-500 focus:ring-red-500'
+                                           : 'border-transparent bg-transparent text-slate-900 hover:border-slate-300 focus:border-emerald-700 focus:ring-emerald-600'"
+                                       class="w-full rounded-lg px-1 py-1.5 text-right font-mono text-sm tabular-nums">
+                                {{-- What this customer was charged for it last time: shown while
+                                     the pointer or the cursor is on the price, beside it so the
+                                     price stays in view. Pressed, it becomes the price, unless
+                                     the goods now cost more than that. The padding joins it to
+                                     the price, so the pointer can cross over to it. --}}
+                                @unless ($business->sellsAtMrp())
+                                    <template x-if="lastSold && (over || typing)">
+                                        <span class="absolute right-full top-1/2 z-20 -translate-y-1/2 pr-1"
+                                              :class="canUseLast(line) ? '' : 'pointer-events-none'">
+                                            <button type="button" :disabled="! canUseLast(line)"
+                                                    x-on:mousedown.prevent x-on:click="useLast(line); over = typing = false"
+                                                    class="block whitespace-nowrap rounded-lg bg-slate-900 px-3 py-2 text-left text-xs text-white shadow-lg enabled:hover:bg-slate-700">
+                                                <span x-show="! lastFor(line)">Not sold to this customer before</span>
+                                                <span x-show="lastFor(line)" class="block text-sm font-semibold" x-text="'Last T.P ' + money(lastFor(line)?.price)"></span>
+                                                <span x-show="lastFor(line)" class="block" x-text="lastFor(line)?.date + ' · Bill ' + lastFor(line)?.bill"></span>
+                                                <span x-show="canUseLast(line)" class="mt-1 block font-semibold underline">Click to use this rate</span>
+                                                <span x-show="lastFor(line) && belowCost(lastFor(line).price, line.cost)" class="mt-1 block font-semibold"
+                                                      x-text="'Below cost now. Minimum is ' + money(line.cost)"></span>
+                                            </button>
+                                        </span>
+                                    </template>
+                                @endunless
+                            </span>
 
                             <span class="text-right font-mono text-sm font-bold tabular-nums text-slate-900" x-text="money(lineTotal(line))"></span>
 
@@ -1635,8 +1668,45 @@
                         await window.backToWorkspace(to, @js($business->id));
                     },
 
+                    // What the chosen customer was last charged, by product id.
+                    // Null until it is known, and for a walk-in or a new customer.
+                    lastSold: null,
+                    async loadLastSold() {
+                        this.lastSold = null;
+                        const name = this.customer;
+                        const id = name ? this.customers.find(c => c.name === name)?.id : null;
+                        if (! id) return;
+
+                        try {
+                            const answer = await fetch(@js(route('businesses.pos.last-sold', [$business, '__id__'])).replace('__id__', id) + @js($editing ? '?edit='.$editing->id : ''),
+                                { headers: { Accept: 'application/json' } });
+                            if (! answer.ok) return;
+                            const { products } = await answer.json();
+                            // Another customer may have been chosen while it was on its way.
+                            if (this.customer === name) this.lastSold = products;
+                        } catch (e) {
+                            // Only a help: the bill goes on without it.
+                        }
+                    },
+                    lastFor(line) { return this.lastSold?.[line.product_id] ?? null; },
+                    /** Their old price, where it is another one and still covers the cost. */
+                    canUseLast(line) {
+                        const last = this.lastFor(line);
+                        return last !== null && ! this.belowCost(last.price, line.cost)
+                            && Math.abs(Number(last.price) - Number(line.price)) >= 0.005;
+                    },
+                    useLast(line) {
+                        if (! this.canUseLast(line)) return;
+                        line.price = Number(this.lastFor(line).price);
+                        line.raised = false;
+                    },
+
                     init() {
                         this.oneTab();
+                        @unless ($business->sellsAtMrp())
+                            // Also when a kept or saved bill comes back with its customer.
+                            this.$watch('customer', () => this.loadLastSold());
+                        @endunless
 
                         if (this.keeps) {
                             this.bringBack();

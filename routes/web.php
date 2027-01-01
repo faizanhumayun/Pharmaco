@@ -216,6 +216,8 @@ Route::middleware(['auth', 'business'])
         // day stays the one financial document.
         Route::get('pos', [PosController::class, 'index'])->name('pos.index');
         Route::post('pos/bills', [PosController::class, 'store'])->name('pos.store');
+        // What a customer was last charged for each product.
+        Route::get('pos/last-sold/{pharmacy}', [PosController::class, 'lastSold'])->name('pos.last-sold');
         // The bill on the till and not saved yet: each person's own.
         Route::put('pos/unfinished', [\App\Http\Controllers\Business\UnfinishedBillController::class, 'keep'])->name('pos.unfinished.keep');
         Route::delete('pos/unfinished', [\App\Http\Controllers\Business\UnfinishedBillController::class, 'clear'])->name('pos.unfinished.clear');

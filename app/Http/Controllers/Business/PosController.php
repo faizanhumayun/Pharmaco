@@ -6,6 +6,7 @@ use App\Domain\Ledger\BalanceService;
 use App\Domain\Market\Outstanding;
 use App\Domain\Pos\Actions\RecordPosSale;
 use App\Domain\Pos\BillLines;
+use App\Domain\Pos\LastSold;
 use App\Domain\Pos\UnfinishedBills;
 use App\Domain\Products\ProductLabel;
 use App\Domain\Stock\BatchPrices;
@@ -25,6 +26,7 @@ use App\Models\Pharmacy;
 use App\Models\PosBill;
 use App\Support\Money;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -259,6 +261,19 @@ class PosController extends Controller
             // take the rest in one press.
             'stillOwed' => $this->stillOwed($business, $soldToday),
         ]);
+    }
+
+    /** What this customer was last charged, by product: asked when one is chosen on a distributor's till. */
+    public function lastSold(Request $request, Business $business, Pharmacy $pharmacy, LastSold $last): JsonResponse
+    {
+        $this->authorize('sellAtPos', $business);
+        abort_if($business->sellsAtMrp(), 404);
+
+        $editing = $request->filled('edit')
+            ? PosBill::forBusiness($business)->findOrFail($request->integer('edit'))
+            : null;
+
+        return response()->json(['products' => (object) $last->to($business, $pharmacy, $editing)]);
     }
 
     /**

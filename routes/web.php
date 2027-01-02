@@ -397,6 +397,7 @@ Route::middleware(['auth', 'business'])
             // The drawer on its own, for the counter.
             Route::get('count', 'count')->name('count');
             Route::get('day/{date?}', 'show')->name('show');
+            Route::post('holiday', 'holiday')->name('holiday');
             Route::post('day/{date}/reconcile', 'reconcile')->name('reconcile');
             Route::post('day/{date}/finalize', 'finalize')->name('finalize');
             Route::post('day/{date}/reopen', 'reopen')->name('reopen');

@@ -67,7 +67,9 @@
                 <x-back-link :href="route('businesses.daily.index', $business)" label="All days" />
                 <div class="flex flex-wrap items-center gap-3">
                     <h1 class="text-xl font-semibold text-gray-900">Daily Log · {{ $day->format('D d M Y') }}</h1>
-                    @if ($closed)
+                    @if (($close['closing'] ?? null)?->isHoliday())
+                        <x-badge classes="bg-sky-50 text-sky-800 ring-sky-600/20">Holiday</x-badge>
+                    @elseif ($closed)
                         <x-badge classes="bg-emerald-50 text-emerald-800 ring-emerald-600/20">Closed</x-badge>
                     @else
                         <x-badge classes="bg-amber-50 text-amber-800 ring-amber-600/20">Open · not closed yet</x-badge>

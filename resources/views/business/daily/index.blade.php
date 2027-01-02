@@ -137,6 +137,7 @@
 
                                 [$statusLabel, $statusClasses] = match (true) {
                                     ! $seesClosing => [null, null],
+                                    (bool) $closing?->isHoliday() => ['Holiday', 'bg-sky-50 text-sky-800 ring-sky-600/20'],
                                     $isClosed => ['Closed', 'bg-emerald-50 text-emerald-800 ring-emerald-600/20'],
                                     $key === $openingKey => ['Opening day', 'bg-gray-100 text-gray-600 ring-gray-500/20'],
                                     $openingKey !== null && $key < $openingKey => ['Before opening', 'bg-gray-100 text-gray-500 ring-gray-500/20'],
@@ -175,7 +176,9 @@
                                             <div class="font-medium {{ $f['closing_cash']->isNegative() ? 'text-red-700' : 'text-gray-900' }}">{{ $money($f['closing_cash']) }}</div>
                                             <div class="font-sans text-xs">
                                                 @if ($isClosed)
-                                                    @if ($closing->counted_cash === null)
+                                                    @if ($closing->isHoliday())
+                                                        <span class="text-gray-500">{{ $closing->holiday }}</span>
+                                                    @elseif ($closing->counted_cash === null)
                                                         <span class="text-gray-400">Not counted</span>
                                                     @elseif (! $closing->hasCashVariance())
                                                         <span class="text-emerald-700">✓ Count matched</span>

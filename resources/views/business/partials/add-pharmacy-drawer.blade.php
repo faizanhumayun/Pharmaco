@@ -9,11 +9,13 @@
     $afterAdd — 'select' (stay, announce) or 'reload' (show the new row).
 --}}
 @props(['afterAdd' => 'reload'])
+@php($mayOwe = auth()->user()->can('recordOwnerEquity', $business))
+@php($unnamedDue = $mayOwe ? app(\App\Domain\Market\Actions\RecordCustomerOpening::class)->unnamed($business) : \App\Support\Money::zero())
 
 <x-drawer name="add-pharmacy" title="Add a customer"
           subtitle="A pharmacy or store you sell to. It gets its own ledger, so its pending amount is tracked separately.">
     <form id="add-pharmacy-form" class="space-y-4"
-          x-data="addPharmacy({ url: @js(route('businesses.pharmacies.store', $business)), after: @js($afterAdd) })"
+          x-data="addPharmacy({ url: @js(route('businesses.pharmacies.store', $business)), after: @js($afterAdd), how: @js($unnamedDue->isPositive() ? 'named' : 'add') })"
           x-on:submit.prevent="submit()">
         <div>
             <x-input-label for="pharmacy_name" value="Name" />
@@ -46,6 +48,30 @@
                               class="mt-1 block w-full" placeholder="0" />
             </div>
         </div>
+
+        {{-- What they owed before they were entered here. It goes onto the
+             owner's investment, so only the owner is asked. --}}
+        @if ($mayOwe)
+            <div>
+                <x-input-label for="pharmacy_pending" value="Pending amount (optional)" />
+                <x-text-input id="pharmacy_pending" x-model="form.pending_amount" type="text" inputmode="decimal"
+                              class="mt-1 block w-full text-right font-mono tabular-nums" placeholder="0.00" maxlength="20" />
+                <p class="mt-1 text-xs text-red-600" x-show="errors.pending_amount" x-cloak x-text="errors.pending_amount?.[0]"></p>
+                <p class="mt-1 text-xs text-gray-500">What this customer already owes you from before. It is not counted as a sale.</p>
+                @if ($unnamedDue->isPositive())
+                    <div class="mt-2 space-y-1.5 text-sm text-gray-900" x-show="form.pending_amount.trim() !== ''" x-cloak>
+                        <label class="flex items-start gap-2">
+                            <input type="radio" value="named" x-model="form.pending_how" class="mt-0.5 border-gray-300 text-emerald-700 focus:ring-emerald-600">
+                            <span>Part of the Rs. <span class="font-mono tabular-nums">{{ $unnamedDue->format() }}</span> already in the books as pending, without a customer name</span>
+                        </label>
+                        <label class="flex items-start gap-2">
+                            <input type="radio" value="add" x-model="form.pending_how" class="mt-0.5 border-gray-300 text-emerald-700 focus:ring-emerald-600">
+                            <span>Not in the books yet. Add it</span>
+                        </label>
+                    </div>
+                @endif
+            </div>
+        @endif
 
         {{-- Both printed under "Bill to" on the A4 invoice; the till slip prints the licence. --}}
         <div>
@@ -93,9 +119,11 @@
 @once
     @push('scripts')
         <script>
-            function addPharmacy({ url, after }) {
+            function addPharmacy({ url, after, how }) {
+                const blank = () => ({ name: '', area: '', phone: '', contact: '', credit_days: '', code: '', address: '', drug_licence_no: '', pending_amount: '', pending_how: how });
+
                 return {
-                    form: { name: '', area: '', phone: '', contact: '', credit_days: '', code: '', address: '', drug_licence_no: '' },
+                    form: blank(),
                     errors: {},
                     failed: '',
                     saving: false,
@@ -136,7 +164,7 @@
 
                             // Hand the new customer to whatever opened this.
                             window.dispatchEvent(new CustomEvent('pharmacy-added', { detail: pharmacy }));
-                            this.form = { name: '', area: '', phone: '', contact: '', credit_days: '', code: '', address: '', drug_licence_no: '' };
+                            this.form = blank();
                             this.$dispatch('close-drawer', 'add-pharmacy');
                         } finally {
                             this.saving = false;

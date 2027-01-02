@@ -53,6 +53,12 @@ class DailyClosing extends Model
         return $this->status === 'finalized';
     }
 
+    /** Closed without a count, because the business was shut. */
+    public function isHoliday(): bool
+    {
+        return $this->isFinalized() && $this->holiday !== null;
+    }
+
     public function hasCashVariance(): bool
     {
         return $this->cash_variance !== null && ! $this->cash_variance->isZero();

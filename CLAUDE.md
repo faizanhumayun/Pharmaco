@@ -262,6 +262,7 @@ is settled on a bill is `settled()`, never `paid` alone.
 
 What a company was already owed is added from its page (`RecordOpeningDue`),
 off the owner's investment; what a customer already owed, from theirs
+or while adding them
 (`RecordCustomerOpening`), onto it. A customer's old amount is on no bill:
 what is left of it is derived (`Outstanding::beforeBills()`), never stored. A
 payment to a company is corrected with `ChangeCompanyPayment`, on its own day. Deliveries wrongly entered as purchases are moved
@@ -275,6 +276,13 @@ posted as an opening balance correction, per customer or company, against
 which the month-end draw reads. **Start fresh** (`StartFresh`, same page) makes
 the investment equal today's net position by moving the difference out of that
 same account; no sale, cost or expense is touched, so profit reports stay.
+
+### Holidays
+
+A day the business was shut is closed with `MarkHolidays`: no count, nothing
+posts, `daily_closings.holiday` says why. `Holidays` works out which days it
+may be: from the day due up to the first one with any trading on it, never a
+later day on its own, so the chain keeps its order.
 
 ### Tax on a supplier's bill
 

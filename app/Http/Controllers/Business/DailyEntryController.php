@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Business;
 
 use App\Domain\Closing\ClosingGuard;
 use App\Domain\Closing\DailyClosingCalculator;
+use App\Domain\Closing\Holidays;
 use App\Domain\Ledger\BalanceService;
 use App\Domain\Market\Outstanding;
 use App\Domain\Reporting\ChangeHistory;
@@ -119,6 +120,7 @@ class DailyEntryController extends Controller
         DailyClosingCalculator $calculator,
         ClosingGuard $guard,
         BalanceService $balances,
+        Holidays $holidays,
         ?string $date = null,
     ): View
     {
@@ -221,6 +223,8 @@ class DailyEntryController extends Controller
                 'checks' => $guard->checks($business, $day, $closing),
                 'canClose' => $guard->canClose($business, $day, $closing),
                 'history' => $history->forClosingDay($business, $day),
+                // Shut days still to be closed, for someone who may close them.
+                'holidays' => $request->user()->can('finalize', [DailyClosing::class, $business]) ? $holidays->available($business) : null,
             ] : null,
             'day' => $day,
             'today' => $today,

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Business;
 
 use App\Domain\Closing\Actions\FinalizeDailyClosing;
+use App\Domain\Closing\Actions\MarkHolidays;
 use App\Domain\Closing\Actions\ReconcileCash;
 use App\Domain\Closing\Actions\ReopenDailyClosing;
 use App\Domain\Closing\ClosingGuard;
@@ -123,6 +124,25 @@ class DailyClosingController extends Controller
         return redirect()
             ->route('businesses.daily.day', [$business, $date, 'section' => 'standing'])
             ->with('status', "Day closed. No entry can now be posted on or before {$date}.");
+    }
+
+    /** The days the business was shut, from the day due up to the one chosen. */
+    public function holiday(Request $request, Business $business, MarkHolidays $action): RedirectResponse
+    {
+        $this->authorize('finalize', [DailyClosing::class, $business]);
+
+        $validated = $request->validate([
+            'to' => ['required', 'date_format:Y-m-d'],
+            'holiday_reason' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        try {
+            $days = $action->handle($business, Carbon::parse($validated['to']), $validated['holiday_reason'] ?? null, $request->user());
+        } catch (LedgerException $e) {
+            throw ValidationException::withMessages(['to' => $e->getMessage()]);
+        }
+
+        return back()->with('status', $days === 1 ? 'Marked as a holiday.' : "{$days} days marked as holidays.");
     }
 
     public function reopen(Request $request, Business $business, string $date, ReopenDailyClosing $action): RedirectResponse

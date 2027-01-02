@@ -27,7 +27,7 @@
 
 @if (! $closeState['isClosed'] && $closeState['closable'])
     <x-modal name="close-day" :maxWidth="$seesProfit ? '6xl' : '4xl'"
-             :show="session('closeDay') || request()->boolean('close') || $errors->hasAny(['counted_cash', 'variance_reason', 'status'])">
+             :show="session('closeDay') || request()->boolean('close') || $errors->hasAny(['counted_cash', 'variance_reason', 'status', 'to'])">
         <div class="flex items-start justify-between gap-4 border-b border-gray-200 px-6 py-4">
             <div>
                 <h2 class="text-lg font-semibold text-gray-900">Close {{ $day->format('D d M Y') }}</h2>
@@ -47,6 +47,11 @@
                     <strong>{{ $due->format('D d M') }} is still open.</strong> Days are closed in order.
                     <a href="{{ route('businesses.daily.day', [$business, $due->toDateString(), 'section' => 'standing']) }}" class="font-semibold underline">Go to {{ $due->format('d M') }}</a>
                 </div>
+            @endif
+
+            {{-- On the day due, or a later one waiting for it. --}}
+            @if ($close['holidays'])
+                @include('business.daily.partials.mark-holiday', ['holidays' => $close['holidays']])
             @endif
 
             <div @class(['grid gap-6 md:grid-cols-2', 'lg:grid-cols-3' => $seesProfit])>

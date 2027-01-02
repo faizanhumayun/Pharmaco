@@ -22,6 +22,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The selling side of CompanyController, deliberately identical in shape.
@@ -100,7 +102,7 @@ class PharmacyController extends Controller
         ]);
     }
 
-    public function store(Request $request, Business $business, CreatePharmacy $action): RedirectResponse|JsonResponse
+    public function store(Request $request, Business $business, CreatePharmacy $action, RecordCustomerOpening $opening): RedirectResponse|JsonResponse
     {
         $this->authorize('configure', $business);
 
@@ -113,9 +115,34 @@ class PharmacyController extends Controller
             'area' => ['nullable', 'string', 'max:120'],
             'address' => ['nullable', 'string', 'max:255'],
             'drug_licence_no' => ['nullable', 'string', 'max:60'],
+            // What they already owed before they were entered here.
+            'pending_amount' => ['nullable', 'string', 'max:20', 'regex:/^\s*\d[\d,]*(\.\d{1,2})?\s*$/'],
+            'pending_how' => ['nullable', 'in:add,named'],
+        ], [
+            'pending_amount.regex' => 'Enter the pending amount as a number, such as 5000 or 5000.50.',
         ]);
 
-        $pharmacy = $action->handle($business, $validated, $request->user());
+        $pending = Money::of(str_replace([',', ' '], '', (string) ($validated['pending_amount'] ?? '')));
+
+        // It goes onto the owner's investment, so it is the owner's to enter.
+        if ($pending->isPositive()) {
+            $this->authorize('recordOwnerEquity', $business);
+        }
+
+        try {
+            // Together: a pending amount refused leaves no customer behind it.
+            $pharmacy = DB::transaction(function () use ($business, $validated, $pending, $request, $action, $opening) {
+                $pharmacy = $action->handle($business, $validated, $request->user());
+
+                if ($pending->isPositive()) {
+                    $opening->handle($business, $pharmacy, $pending, $validated['pending_how'] ?? 'add', $request->user());
+                }
+
+                return $pharmacy;
+            });
+        } catch (LedgerException $e) {
+            throw ValidationException::withMessages(['pending_amount' => $e->getMessage()]);
+        }
 
         // The counter adds a customer in the middle of a bill: it needs the new
         // customer back, not a page, or the bill on screen would be lost.
@@ -125,7 +152,7 @@ class PharmacyController extends Controller
                 'name' => $pharmacy->name,
                 'area' => $pharmacy->area,
                 'phone' => $pharmacy->phone,
-                'owes' => 0,
+                'owes' => (float) $pending->toDecimal(),
             ], 201);
         }
 

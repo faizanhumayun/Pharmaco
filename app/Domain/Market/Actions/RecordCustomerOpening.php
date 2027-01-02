@@ -104,8 +104,10 @@ class RecordCustomerOpening
     {
         $code = AccountCode::MarketReceivables->value.'-000';
 
+        // No customers yet: all of it still sits on the market account itself,
+        // and moves to "Unallocated" when the first one is added.
         if (! Account::forBusiness($business)->where('code', $code)->exists()) {
-            return Money::zero();
+            $code = AccountCode::MarketReceivables->value;
         }
 
         $balance = $this->balances->asAt($business, $code);

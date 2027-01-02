@@ -43,6 +43,7 @@ class FinalizeDailyClosing
                 [
                     ...array_map(fn (Money $m) => $m->toDecimal(), $figures),
                     'status' => 'finalized',
+                    'holiday' => null,
                     'finalized_by' => $by->id,
                     'finalized_at' => now(),
                     'built_at' => now(),

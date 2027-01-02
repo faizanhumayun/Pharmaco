@@ -121,7 +121,7 @@ return [
                 'title' => 'Market credit',
                 'points' => [
                     'A statement for every pharmacy',
-                    'What a customer already owed when you started, added from their page and collected like any bill',
+                    'What a customer already owed when you started, added with the customer or from their page, and collected like any bill',
                     'Ageing and overdue totals',
                     'The trade price a customer was last charged, with its date and bill number, shown when you point at the price and used with one click',
                     'Collections applied to the specific bills they pay',
@@ -214,6 +214,7 @@ return [
                 'title' => 'Daily closing',
                 'points' => [
                     'The drawer is counted against the books every day',
+                    'Holidays are marked in one step, with no count needed',
                     'Each bill carries its own profit',
                 ],
             ],

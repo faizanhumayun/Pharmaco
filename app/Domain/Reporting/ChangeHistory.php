@@ -56,6 +56,7 @@ class ChangeHistory
         'daily_entry.reversed' => 'Daily entry cancelled',
         'closing.cash_counted' => 'Cash counted',
         'closing.finalized' => 'Day closed',
+        'closing.holiday' => 'Marked as a holiday',
         'closing.reopened' => 'Day reopened',
         'opening_balance.finalized' => 'Opening balance finalized',
         'figures.corrected' => 'Figures corrected by the back office',
@@ -89,6 +90,7 @@ class ChangeHistory
         'daily_entry.reversed' => 'bad',
         'closing.cash_counted' => 'info',
         'closing.finalized' => 'good',
+        'closing.holiday' => 'info',
         'closing.reopened' => 'change',
         'opening_balance.finalized' => 'good',
         'figures.corrected' => 'change',
@@ -371,6 +373,7 @@ class ChangeHistory
             'figures.fresh_start' => "Owner's investment ".number_format((float) $props->get('from'), 2).' → '.number_format((float) $props->get('to'), 2),
             'figures.corrected' => (int) $props->get('count') . ' ' . \Illuminate\Support\Str::plural('figure', (int) $props->get('count'))
                 . ' · ' . collect((array) $props->get('corrections'))->take(5)->map(fn ($c) => $c['name'].' '.number_format((float) $c['from'], 2).' → '.number_format((float) $c['to'], 2))->join(', '),
+            'closing.holiday' => (string) $props->get('holiday'),
             'closing.cash_counted' => 'Counted Rs. ' . Money::of($props->get('counted', 0))->format()
                 . ' · expected Rs. ' . Money::of($props->get('expected', 0))->format()
                 . ($props->get('difference') && ! Money::of($props->get('difference'))->isZero()

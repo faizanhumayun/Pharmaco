@@ -102,6 +102,7 @@ class ReconcileCash
                 [
                     ...array_map(fn (Money $m) => $m->toDecimal(), $figures),
                     'status' => 'draft',
+                    'holiday' => null,
                     'counted_cash' => $counted->toDecimal(),
                     'cash_variance' => $variance->toDecimal(),
                     'variance_reason' => $reason,

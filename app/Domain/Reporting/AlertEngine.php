@@ -24,6 +24,8 @@ class AlertEngine
         $alerts = [];
         $recent = DailyClosing::forBusiness($business)
             ->finalized()
+            // Days nobody traded would only pull the averages down.
+            ->whereNull('holiday')
             ->orderByDesc('business_date')
             ->take(30)
             ->get();

@@ -170,7 +170,7 @@ class EditPosBill
                     'pharmacy' => $bill->customer_name ?? '',
                     'invoice_no' => $bill->reference(),
                     'amount' => $bill->total->toDecimal(),
-                    'received' => $bill->received->toDecimal(),
+                    'received' => $bill->kept()->toDecimal(),
                     'via' => $bill->business_payment_method_id,
                 ];
 

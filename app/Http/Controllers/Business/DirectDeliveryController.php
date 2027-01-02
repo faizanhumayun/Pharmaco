@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Business;
 
 use App\Domain\Orders\Actions\RecordDirectDelivery;
+use App\Domain\Orders\DeliveryTax;
 use App\Domain\Orders\UnfinishedDeliveries;
 use App\Domain\Products\Actions\ApplyDeliveryPrices;
 use App\Domain\Products\Actions\RecordProductPrice;
@@ -324,6 +325,7 @@ class DirectDeliveryController extends Controller
             // Stock from before the business started here may have none.
             'invoice_no' => [$request->boolean('opening_stock') ? 'nullable' : 'required', 'string', 'max:60'],
             'paid' => ['nullable', 'string'],
+            ...DeliveryTax::rules(),
             'opening_stock' => ['nullable', 'boolean'],
             'paid_by' => ['nullable', 'in:shop,owner'],
             'notes' => ['nullable', 'string', 'max:255'],
@@ -352,6 +354,7 @@ class DirectDeliveryController extends Controller
             'lines.*.packs.gt' => 'Line :position: the quantity must be more than zero.',
             'lines.*.expires_on.required' => 'Line :position: enter the expiry printed on the pack.',
             'lines.*.expires_on.date_format' => 'Line :position: the expiry must be a month and a year.',
+            ...DeliveryTax::messages(),
             'invoice_no.required' => 'Invoice number is required.',
             'company_id.required' => 'Choose the company first.',
             'lines.required' => 'Add at least one product.',

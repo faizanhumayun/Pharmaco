@@ -4,6 +4,7 @@ namespace App\Domain\Orders\Actions;
 
 use App\Models\StockMovement;
 use App\Enums\StockMovementType;
+use App\Domain\Orders\DeliveryTax;
 use App\Domain\Stock\ExpiryWatch;
 use App\Domain\Stock\BatchPrices;
 use App\Domain\Stock\Actions\RecordStockMovements;
@@ -50,6 +51,10 @@ class ReceiveOrder
 
         return DB::transaction(function () use ($order, $data, $by, $wasReceived) {
             $order->loadLines();
+
+            // Read before the lines go: a correction that says nothing of the
+            // tax keeps what the bill had.
+            $tax = DeliveryTax::from($data, $order);
 
             // Rewriting the receipt is allowed right up until it is saved, and
             // saving it is what closes the order — so the table is cleared and
@@ -108,6 +113,8 @@ class ReceiveOrder
                 );
             }
 
+            $tax->shareOver($order);
+
             // The invoice, if a payment or a number was entered. The bill is
             // not taken from the form: it is what the delivery comes to at the
             // order's own rates, worked out here from the lines just written.
@@ -120,6 +127,7 @@ class ReceiveOrder
                 'status' => OrderStatus::Received,
                 'received_at' => now(),
                 'received_by' => $by->id,
+                'tax_percent' => $tax->percent,
             ])->save();
 
             // The packs themselves. Written after the status, so the movements
@@ -149,6 +157,8 @@ class ReceiveOrder
                     'company' => $order->company->name,
                     'ordered' => $order->total()->toDecimal(),
                     'received' => $order->receivedTotal()->toDecimal(),
+                    'tax' => $order->taxTotal()->toDecimal(),
+                    'tax_percent' => $order->tax_percent,
                     'lines_received' => $order->receiptLines->count(),
                     'differences' => $exceptions->count(),
                     'short' => $exceptions->filter(fn (array $r) => $r['difference'] < 0)->count(),

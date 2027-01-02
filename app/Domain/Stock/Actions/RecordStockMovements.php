@@ -87,7 +87,7 @@ class RecordStockMovements
                     // without tracing every pack back to its delivery.
                     'expires_on' => $line->expires_on?->toDateString(),
                     'batch_no' => $line->batch_no,
-                    'unit_cost' => $line->rate,
+                    'unit_cost' => $line->unitCost(),
                     ...$this->ownPrices($line, $had->get($key($line)), $rates->get($line->company_product_id), $entered),
                     'source_type' => Order::class,
                     'source_id' => $order->id,

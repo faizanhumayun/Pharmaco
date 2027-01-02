@@ -112,7 +112,7 @@ return [
                 'title' => 'A fast till',
                 'points' => [
                     'Scan or search',
-                    'Every item at its MRP, with a discount at the counter',
+                    'Every item at its MRP, with a discount at the counter, as a percentage or an amount',
                     'Thermal or A4 receipts, with your logo and the customer\'s licence number',
                     'Cash, JazzCash, Easypaisa or bank transfer',
                 ],
@@ -173,6 +173,7 @@ return [
                 'points' => [
                     'Order forms sent as PDF',
                     'Deliveries received against them, with batch and expiry',
+                    'Tax on a supplier\'s bill, as a percentage or an amount, counted in what the goods cost',
                     'A batch that arrives at a new rate or price keeps its own, and older stock keeps the price it had',
                     'Stock you already had goes in as your investment, not as a cost to the shop',
                     'Bills the owner pays from their own pocket kept apart from the shop\'s cash',

@@ -31,7 +31,7 @@ class Order extends Model
 
     protected $fillable = [
         'business_id', 'company_id', 'reference', 'business_date',
-        'status', 'discount_percent', 'notes', 'created_by', 'sent_at',
+        'status', 'discount_percent', 'tax_percent', 'notes', 'created_by', 'sent_at',
         'received_at', 'received_by',
     ];
 
@@ -41,6 +41,7 @@ class Order extends Model
             'business_date' => 'date',
             'status' => OrderStatus::class,
             'discount_percent' => 'decimal:3',
+            'tax_percent' => 'decimal:3',
             'sent_at' => 'datetime',
             'received_at' => 'datetime',
         ];
@@ -70,7 +71,7 @@ class Order extends Model
             // touch only the receiving fields; the order itself never moves.
             $receiving = in_array($original, [OrderStatus::Sent->value, OrderStatus::Received->value], true)
                 && $order->status === OrderStatus::Received
-                && array_diff(array_keys($order->getDirty()), ['status', 'received_at', 'received_by', 'updated_at']) === [];
+                && array_diff(array_keys($order->getDirty()), ['status', 'received_at', 'received_by', 'tax_percent', 'updated_at']) === [];
 
             if (! $receiving) {
                 throw new ImmutableRecordException(
@@ -274,6 +275,18 @@ class Order extends Model
         return Money::sum($this->receiptLines->map(
             fn (OrderReceiptLine $line) => $line->amount($this->discount_percent)
         ));
+    }
+
+    /** The tax on the supplier's bill, already part of receivedTotal(). */
+    public function taxTotal(): Money
+    {
+        return Money::sum($this->receiptLines->map(fn (OrderReceiptLine $line) => $line->tax));
+    }
+
+    /** "18%" when it was entered as a percentage; nothing when as an amount. */
+    public function taxPercentLabel(): ?string
+    {
+        return $this->tax_percent === null ? null : rtrim(rtrim((string) $this->tax_percent, '0'), '.').'%';
     }
 
     public function hasDiscount(): bool

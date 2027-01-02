@@ -112,6 +112,16 @@ class PosBill extends Model
         return $over->isNegative() ? Money::zero() : $over;
     }
 
+    /**
+     * What stayed with the business when the bill was made. A walk-in's
+     * change goes back over the counter, so it is never more than the bill;
+     * what a named customer pays beyond theirs comes off what they owe.
+     */
+    public function kept(): Money
+    {
+        return $this->customer_name === null && $this->change()->isPositive() ? $this->total : $this->received;
+    }
+
     /** Sale value less what the goods cost. */
     public function margin(): Money
     {

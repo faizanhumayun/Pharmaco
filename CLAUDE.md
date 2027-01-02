@@ -276,6 +276,17 @@ which the month-end draw reads. **Start fresh** (`StartFresh`, same page) makes
 the investment equal today's net position by moving the difference out of that
 same account; no sale, cost or expense is touched, so profit reports stay.
 
+### Tax on a supplier's bill
+
+Optional, typed on Add stock or Edit delivery as a percentage or in rupees
+(`DeliveryTax`). Each receipt line holds its share (`order_receipt_lines.tax`),
+so the bill, what is owed and the stock agree; `orders.tax_percent` is set only
+when a percentage was typed. `rate` and a product's `purchase_rate` stay as the
+supplier prints them, before tax; a batch costs `OrderReceiptLine::unitCost()`,
+with it. A correction that does not mention tax keeps it. A figure typed as
+either a percentage or an amount uses `x-percent-or-amount`, as the till's
+discount does; the discount itself is always saved in rupees.
+
 ### Company audits: not found yet
 
 A product left uncounted when its company's audit is finished is "not found

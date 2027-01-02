@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Business;
 
+use App\Domain\Orders\DeliveryTax;
 use Illuminate\Foundation\Http\FormRequest;
 
 class ReceiveOrderRequest extends FormRequest
@@ -45,6 +46,7 @@ class ReceiveOrderRequest extends FormRequest
             // before the bill is to hand.
             'invoice_no' => ['nullable', 'string', 'max:60'],
             'paid' => ['nullable', 'string', 'regex:/^[\d,]*\.?\d*$/'],
+            ...DeliveryTax::rules(),
             'opening_stock' => ['nullable', 'boolean', function ($attribute, $value, $fail) {
                 // Already said so on this delivery, or allowed to say it now.
                 if ($value && ! $this->route('order')->purchaseLine?->is_opening
@@ -98,6 +100,11 @@ class ReceiveOrderRequest extends FormRequest
         }];
     }
 
+    public function messages(): array
+    {
+        return DeliveryTax::messages();
+    }
+
     /** @return array<string, mixed> */
     public function receiptData(): array
     {
@@ -110,6 +117,7 @@ class ReceiveOrderRequest extends FormRequest
             'paid' => $this->input('paid'),
             // Only when said: a correction that is silent keeps what was saved.
             ...($this->has('opening_stock') ? ['opening_stock' => $this->boolean('opening_stock')] : []),
+            ...($this->has('tax') ? ['tax' => $this->input('tax'), 'tax_type' => $this->input('tax_type', 'percent')] : []),
             ...($this->filled('paid_by') ? ['paid_by' => $this->input('paid_by')] : []),
         ];
     }

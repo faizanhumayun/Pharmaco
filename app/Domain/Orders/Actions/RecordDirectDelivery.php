@@ -30,7 +30,7 @@ class RecordDirectDelivery
     public function __construct(private readonly ReceiveOrder $receive) {}
 
     /**
-     * @param  array<string, mixed>  $data  company_id, invoice_no, paid, paid_by, opening_stock, notes
+     * @param  array<string, mixed>  $data  company_id, invoice_no, paid, paid_by, opening_stock, notes, tax, tax_type
      *                                      and lines[] of company_product_id,
      *                                      packs, rate, expires_on, note
      */
@@ -85,6 +85,8 @@ class RecordDirectDelivery
                 'paid' => $data['paid'] ?? '0',
                 'opening_stock' => (bool) ($data['opening_stock'] ?? false),
                 'paid_by' => $data['paid_by'] ?? 'shop',
+                'tax' => $data['tax'] ?? null,
+                'tax_type' => $data['tax_type'] ?? 'percent',
             ], $by);
         });
     }

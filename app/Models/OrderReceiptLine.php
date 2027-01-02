@@ -19,7 +19,7 @@ class OrderReceiptLine extends Model
     protected $fillable = [
         'order_id', 'order_line_id', 'company_product_id', 'position',
         'code', 'brand_name', 'generic_name', 'strength', 'dosage_form', 'pack_size',
-        'case_size', 'cartons', 'packs', 'loose', 'units_per_pack', 'rate', 'discount_percent', 'note',
+        'case_size', 'cartons', 'packs', 'loose', 'units_per_pack', 'rate', 'discount_percent', 'tax', 'note',
         'expires_on', 'batch_no', 'mrp', 'trade_price',
     ];
 
@@ -36,8 +36,12 @@ class OrderReceiptLine extends Model
             'mrp' => MoneyCast::class,
             'trade_price' => MoneyCast::class,
             'discount_percent' => 'decimal:3',
+            'tax' => MoneyCast::class,
         ];
     }
+
+    /** A line just made has no tax until the bill's is shared out. */
+    protected $attributes = ['tax' => '0.00'];
 
     public function order(): BelongsTo
     {
@@ -106,7 +110,31 @@ class OrderReceiptLine extends Model
         return $whole->plus(Money::of(bcadd($share, '0.005', 2)));
     }
 
+    /** What the line comes to on the supplier's bill, its share of the tax included. */
     public function amount(?string $orderPercent = null): Money
+    {
+        return $this->beforeTax($orderPercent)->plus($this->tax);
+    }
+
+    /**
+     * What one pack cost: the rate, and its part of the tax. This is what the
+     * batch is held and sold at; the rate itself stays as the bill prints it.
+     */
+    public function unitCost(): ?Money
+    {
+        $per = max(1, (int) $this->units_per_pack);
+        $pieces = $this->packs * $per + (int) $this->loose;
+
+        if ($this->rate === null || $pieces < 1 || $this->tax->isZero()) {
+            return $this->rate;
+        }
+
+        $share = bcdiv(bcmul($this->tax->toDecimal(), (string) $per, 6), (string) $pieces, 6);
+
+        return $this->rate->plus(Money::of(bcadd($share, '0.005', 2)));
+    }
+
+    public function beforeTax(?string $orderPercent = null): Money
     {
         $percent = $this->discount_percent ?? $orderPercent;
 

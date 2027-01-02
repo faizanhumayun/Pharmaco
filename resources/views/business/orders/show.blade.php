@@ -183,6 +183,9 @@
                     <span class="text-sm text-gray-500">
                         Ordered <span class="font-mono tabular-nums">{{ $order->total()->format() }}</span>
                         · Received <span class="font-mono font-semibold tabular-nums text-gray-900">{{ $order->receivedTotal()->format() }}</span>
+                        @unless ($order->taxTotal()->isZero())
+                            · Tax {{ $order->tax_percent !== null ? '('.$order->taxPercentLabel().')' : '' }} <span class="font-mono tabular-nums">{{ $order->taxTotal()->format() }}</span> included
+                        @endunless
                     </span>
                 </div>
 

@@ -67,8 +67,8 @@
              count: received.length + extras.length,
              value: fmt(receivedValue),
              variance: receivedVariance,
-             direction: receivedValue > num(orderTotal) ? 'over'
-                 : (receivedValue < num(orderTotal) ? 'under' : 'same'),
+             direction: goodsValue > num(orderTotal) ? 'over'
+                 : (goodsValue < num(orderTotal) ? 'under' : 'same'),
          })"
          x-data="receiveOrder({
              searchUrl: '{{ route('businesses.orders.product-search', $business) }}',
@@ -79,6 +79,8 @@
              invoice: {{ Illuminate\Support\Js::from([
                  'invoice_no' => old('invoice_no', $order->purchaseLine?->invoice_no ?? ''),
                  'paid' => old('paid', $order->purchaseLine?->is_opening ? '' : ($order->purchaseLine?->settled()->format() ?? '')),
+                 'tax' => old('tax', $order->tax_percent !== null ? rtrim(rtrim((string) $order->tax_percent, '0'), '.') : ($order->taxTotal()->isZero() ? '' : $order->taxTotal()->toDecimal())) ?? '',
+                 'taxBy' => old('tax_type', $order->tax_percent === null && ! $order->taxTotal()->isZero() ? 'amount' : 'percent'),
                  'opening' => (bool) old('opening_stock', $isOpening && $openingAllowed),
                  'byOwner' => old('paid_by', $ownerPaid ? 'owner' : 'shop') === 'owner',
              ]) }},
@@ -581,6 +583,17 @@
                     <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Payment</p>
 
                     <div class="mt-2 space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                            <label for="tax" class="text-gray-500">Tax <span class="text-xs">(optional)</span></label>
+                            <span class="flex items-center gap-3">
+                                <x-percent-or-amount id="tax" model="invoice.tax" by="invoice.taxBy" label="Tax on this bill" />
+                                <input type="hidden" name="tax" form="receive-form" :value="invoice.tax">
+                                <input type="hidden" name="tax_type" form="receive-form" :value="invoice.taxBy">
+                                <span class="min-w-[5rem] text-right font-mono tabular-nums text-gray-900" x-text="'+ ' + fmt(taxAmount)"></span>
+                            </span>
+                        </div>
+                        <x-input-error :messages="$errors->get('tax')" />
+
                         <div class="flex items-baseline justify-between gap-4">
                             <span class="text-gray-500">Bill amount</span>
                             <span class="font-mono font-semibold tabular-nums text-gray-900" x-text="fmt(receivedValue)"></span>
@@ -599,7 +612,7 @@
 
                         <div class="grid gap-3 sm:grid-cols-2">
                             <div>
-                                <x-input-label for="invoice_no value="Invoice no." />
+                                <x-input-label for="invoice_no" value="Invoice no." />
                                 <x-text-input id="invoice_no" name="invoice_no" form="receive-form" type="text"
                                               class="mt-1 block w-full" placeholder="INV-4471"
                                               x-model="invoice.invoice_no" />
@@ -974,15 +987,31 @@
                         return (pct > 0 ? paisa - Math.floor((paisa * pct) / 100 + 0.5) : paisa) / 100;
                     },
 
-                    get receivedValue() {
+                    /** The goods at their rates, before tax. */
+                    get goodsValue() {
                         const lines = this.received.reduce((t, l) => t + this.lineValue(l), 0);
                         const extras = this.extras.reduce((t, e) => t + this.lineValue({ ...e, line_discount: '' }), 0);
 
                         return lines + extras;
                     },
 
+                    get taxAmount() {
+                        const typed = this.num(this.invoice.tax);
+
+                        if (! (typed > 0)) return 0;
+
+                        return this.invoice.taxBy === 'percent'
+                            ? Math.floor(Math.round(this.goodsValue * 100) * typed / 100 + 0.5 + 1e-7) / 100
+                            : Math.floor(typed * 100 + 1e-6) / 100;
+                    },
+
+                    /** What the supplier's bill comes to. */
+                    get receivedValue() {
+                        return this.goodsValue + this.taxAmount;
+                    },
+
                     get receivedVariance() {
-                        const d = this.receivedValue - this.num(this.orderTotal);
+                        const d = this.goodsValue - this.num(this.orderTotal);
                         if (Math.abs(d) < 0.005) return 'Same as the order';
 
                         return (d > 0 ? '+' : '') + this.fmt(d) + ' from the order';

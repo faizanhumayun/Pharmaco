@@ -631,19 +631,15 @@
                             <span class="{{ $label }} text-slate-500">Subtotal</span>
                             <span class="font-mono text-base font-semibold tabular-nums text-slate-900" x-text="'Rs. ' + money(subtotal)"></span>
                         </p>
-<label class="flex items-center gap-3">
+                        <div class="flex items-center gap-3">
                             <span class="{{ $label }} text-slate-500">Discount</span>
-                            {{-- Typed as a percentage of the bill; what it comes
-                                 to in rupees is shown beside it and is what is saved. --}}
-                            <span class="relative block">
-                                <input x-model="discountPct" x-on:input="applyDiscount()" type="text" inputmode="decimal" placeholder="0"
-                                       class="block w-20 rounded-lg border-slate-300 py-2 pl-2 pr-7 text-right font-mono text-base tabular-nums focus:border-emerald-700 focus:ring-emerald-600">
-                                <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 font-mono text-sm text-slate-500">%</span>
-                            </span>
+                            {{-- Typed as a percentage of the bill or in rupees;
+                                 what comes off is shown beside it and is what is saved. --}}
+                            <x-percent-or-amount model="discountTyped" by="discountBy" changed="applyDiscount()" label="Discount on this bill" />
                             <span class="w-24 whitespace-nowrap font-mono text-sm tabular-nums"
                                   :class="Number(discount) > 0 ? 'text-slate-900' : 'text-slate-300'"
                                   x-text="'− ' + money(discount)"></span>
-                        </label>
+                        </div>
                         <p x-show="discountCapped" x-cloak class="basis-full text-right text-xs font-medium text-amber-700"
                            x-text="'Discount limited to Rs. ' + money(maxDiscount) + ': more would sell below the purchase price.'"></p>
                     </div>
@@ -758,7 +754,7 @@
                     <div class="mt-2 flex gap-2">
                         <input x-ref="customerSearch" x-model="customerQuery" type="text" autocomplete="off"
                                x-on:keydown.arrow-down.prevent="moveCustomer(1)" x-on:keydown.arrow-up.prevent="moveCustomer(-1)"
-                               x-on:keydown.enter.prevent="pickHighlighted()" x-on:input="customerAt = -1"
+                               x-on:keydown.enter.prevent="pickHighlighted()" x-on:input="customerRest()"
                                placeholder="Search by name, area or phone…"
                                class="block w-full rounded-lg border-slate-300 py-2 focus:border-emerald-600 focus:ring-emerald-600">
                         @can('configure', $business)
@@ -1308,10 +1304,11 @@
                         }[kind];
                     },
                     limit: 200,
-                    // The discount in rupees — what is saved with the bill — and
-                    // the percentage typed at the till that it is worked out from.
+                    // The discount in rupees, which is what is saved with the bill,
+                    // and what was typed at the till: a percentage or an amount.
                     discount: '',
-                    discountPct: '',
+                    discountTyped: '',
+                    discountBy: 'percent',
                     discountCapped: false,
                     /*
                      * Never so much that the bill sells below what its goods
@@ -1319,8 +1316,10 @@
                      * server refuses the same, whatever this sends.
                      */
                     applyDiscount() {
-                        const pct = Math.min(100, Math.max(0, Number(this.discountPct) || 0));
-                        let discount = pct > 0 ? Math.round(this.subtotal * pct + Number.EPSILON) / 100 : 0;
+                        const typed = Math.max(0, Number(String(this.discountTyped ?? '').replace(/[,\s]/g, '')) || 0);
+                        let discount = this.discountBy === 'amount'
+                            ? Math.round(typed * 100) / 100
+                            : Math.round(this.subtotal * Math.min(100, typed) + Number.EPSILON) / 100;
 
                         this.discountCapped = discount > this.maxDiscount + 0.001;
 
@@ -1431,7 +1430,7 @@
                                     type: 'here', from: me, to: data.from, mode,
                                     lines: this.cart.length,
                                     state: JSON.parse(JSON.stringify({
-                                        cart: this.cart, discount: this.discount, discountPct: this.discountPct, received: this.received,
+                                        cart: this.cart, discount: this.discount, discountTyped: this.discountTyped, discountBy: this.discountBy, received: this.received,
                                         customer: this.customer, via: this.via, owes: this.owes,
                                     })),
                                 });
@@ -1503,7 +1502,7 @@
                     get onTill() {
                         return JSON.stringify({
                             customer: this.customer, customerPhone: this.customerPhone, booker: this.booker, via: this.via,
-                            discountPct: this.discountPct, received: this.received,
+                            discountTyped: this.discountTyped, discountBy: this.discountBy, received: this.received,
                             lines: this.cart.map(l => ({
                                 id: l.id, product_id: l.product_id, price_key: l.price_key, qty: l.qty, loose: l.loose, batch: l.batch,
                                 // Only a price changed at the till is kept: any other
@@ -1620,7 +1619,9 @@
                         this.booker = bill.booker ?? this.booker;
                         this.via = this.viaOptions.some(o => o.id === String(bill.via)) ? String(bill.via) : '';
                         this.received = bill.received ?? '';
-                        this.discountPct = bill.discountPct ?? '';
+                        // A bill kept before amounts could be typed has only a percentage.
+                        this.discountTyped = bill.discountTyped ?? bill.discountPct ?? '';
+                        this.discountBy = bill.discountBy === 'amount' ? 'amount' : 'percent';
                         this.applyDiscount();
 
                         const gone = missing > 0 ? ' ' + missing + (missing === 1 ? ' item is' : ' items are') + ' no longer sold and left out.' : '';
@@ -1717,9 +1718,9 @@
                             window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
                         }
 
-                        // A percentage follows the bill: as lines are added
-                        // or changed, the discount in rupees is worked out again.
-                        this.$watch('subtotal', () => { if (this.discountPct !== '') this.applyDiscount(); });
+                        // A percentage follows the bill as lines are added or
+                        // changed, and an amount stays within what it allows.
+                        this.$watch('subtotal', () => { if (this.discountTyped !== '') this.applyDiscount(); });
 
 
                         @if ($editing)
@@ -1730,11 +1731,16 @@
                                 return p ? { id: p.id, product_id: p.product_id, price_key: p.price_key, split: p.split, name: p.name, qty: l.qty, loose: l.loose, per: p.per, price: l.price, stock: p.stock, loose_stock: p.loose_stock, cost: p.cost, mrp: p.mrp, batches: p.batches, batch: '', was: l.was } : null;
                             }).filter(Boolean);
                             this.discount = @json((float) $editing->discount->toDecimal()) || '';
-                            // The bill kept its discount in rupees; shown here as
-                            // the percentage it comes to. The rupee figure stands
-                            // until the percentage or the bill itself is changed.
-                            this.discountPct = this.discount && this.subtotal > 0
-                                ? String(Math.round(this.discount / this.subtotal * 10000) / 100) : '';
+                            // The bill kept its discount in rupees. Shown as the
+                            // percentage it is when that is a plain one, and as
+                            // the amount otherwise, so it never moves by a paisa.
+                            if (this.discount) {
+                                const pct = this.subtotal > 0 ? Math.round(this.discount / this.subtotal * 1000) / 10 : 0;
+                                const plain = pct > 0 && Math.abs(Math.round(this.subtotal * pct + Number.EPSILON) / 100 - this.discount) < 0.001;
+
+                                this.discountBy = plain ? 'percent' : 'amount';
+                                this.discountTyped = String(plain ? pct : this.discount);
+                            }
                             this.received = @json((float) $editing->received->toDecimal()) || '';
                             this.customer = @json($editing->customer_name ?? '');
                             this.via = @json((string) ($editing->business_payment_method_id ?? ''));
@@ -2037,11 +2043,15 @@
                     openCustomers() {
                         this.picking = true;
                         this.customerQuery = '';
-                        this.customerAt = -1;
+                        this.customerRest();
                         this.$nextTick(() => this.$refs.customerSearch.focus());
                     },
                     // Where the arrow keys are in the customer list; -1 is nowhere yet.
                     customerAt: -1,
+                    /** Nothing typed: a pharmacy's list starts on the walk-in, so Enter takes it. */
+                    customerRest() {
+                        this.customerAt = @js($walkIns) && this.customerQuery.trim() === '' ? 0 : -1;
+                    },
                     moveCustomer(step) {
                         const rows = this.$refs.customerList.querySelectorAll('[data-pick]');
 
@@ -2184,7 +2194,7 @@
 
                     clear() {
                         this.cart = [];
-                        this.discount = this.discountPct = this.received = this.customer = this.customerPhone = this.via = '';
+                        this.discount = this.discountTyped = this.received = this.customer = this.customerPhone = this.via = '';
                         this.owes = 0;
                         this.sureClear = false;
                         this.focusSearch();

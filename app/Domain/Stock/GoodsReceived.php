@@ -63,7 +63,7 @@ class GoodsReceived
     {
         return OrderReceiptLine::query()
             ->whereIn('order_id', $this->received($business, $from, $companyId)->select('id'))
-            ->select(['id', 'order_id', 'rate', 'packs', 'loose', 'units_per_pack', 'discount_percent'])
+            ->select(['id', 'order_id', 'rate', 'packs', 'loose', 'units_per_pack', 'discount_percent', 'tax'])
             ->with('order:id,discount_percent')
             ->get()
             ->reduce(fn (Money $total, OrderReceiptLine $line) => $total->plus(

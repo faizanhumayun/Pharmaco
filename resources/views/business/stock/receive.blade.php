@@ -473,6 +473,16 @@
                                     class="font-medium text-slate-500 underline hover:text-red-700">Clear</button>
                             <span x-show="lines.length > 0" x-cloak :class="keeping === 'failed' ? 'font-medium text-amber-700' : 'text-slate-500'" x-text="keptText"></span>
                         </p>
+                        {{-- Tax printed on the supplier's bill, if there is any:
+                             part of what is owed and of what the goods cost. --}}
+                        <div class="flex items-center gap-3">
+                            <span class="{{ $label }} text-slate-500">Tax <span class="font-normal normal-case tracking-normal">(optional)</span></span>
+                            <x-percent-or-amount model="tax" by="taxBy" label="Tax on this bill" />
+                            <input type="hidden" name="tax" :value="tax">
+                            <input type="hidden" name="tax_type" :value="taxBy">
+                            <span class="min-w-[5rem] whitespace-nowrap font-mono text-sm tabular-nums" :class="taxAmount > 0 ? 'text-slate-900' : 'text-slate-300'"
+                                  :title="'Goods Rs. ' + money(goods)" x-text="'+ ' + money(taxAmount)"></span>
+                        </div>
                         <p class="text-sm" :class="missingSellPrice > 0 || missingExpiry > 0 ? 'font-medium text-amber-700' : 'text-slate-500'"
                            x-text="lines.length > 0 && needsInvoice ? 'Invoice number is required' : missingSellPrice > 0
                                ? missingSellPrice + ' ' + (missingSellPrice === 1 ? 'item needs' : 'items need') + ' an MRP'
@@ -837,8 +847,41 @@
                     flashTimer: null,
                     invoiceNo: @js(old('invoice_no', '')),
 
+                    // Tax on the bill as typed, and whether that is a percentage or rupees.
+                    tax: '',
+                    taxBy: 'percent',
+
+                    /** The goods at their rates, before tax; each line to the paisa, as it is saved. */
+                    get goods() {
+                        return this.lines.reduce((n, l) => n + Math.round(this.qty(l) * (Number(this.priceOf(l, 'rate')) || 0) * 100 + 1e-6), 0) / 100;
+                    },
+
+                    get taxTyped() {
+                        return String(this.tax ?? '').replace(/[,\s]/g, '');
+                    },
+
+                    get taxAmount() {
+                        const typed = Number(this.taxTyped);
+
+                        if (! (typed > 0)) return 0;
+
+                        return this.taxBy === 'percent'
+                            ? Math.floor(Math.round(this.goods * 100) * typed / 100 + 0.5 + 1e-7) / 100
+                            : Math.floor(typed * 100 + 1e-6) / 100;
+                    },
+
+                    /** What is wrong with the tax, in words; empty when nothing is. */
+                    get taxProblem() {
+                        if (this.taxTyped === '') return '';
+                        if (! /^(\d+(\.\d{0,3})?|\.\d{1,3})$/.test(this.taxTyped)) return 'Enter the tax as a number, such as 18 or 1250.50.';
+                        if (this.taxBy === 'percent' && Number(this.taxTyped) > 100) return 'The tax cannot be more than 100%. To enter it in rupees, choose Rs.';
+                        if (this.lines.length > 0 && this.taxAmount > this.goods + 0.001) return 'The tax is more than the goods. Check it.';
+
+                        return '';
+                    },
+
                     get total() {
-                        return this.lines.reduce((n, l) => n + this.qty(l) * (Number(this.priceOf(l, 'rate')) || 0), 0);
+                        return Math.round((this.goods + this.taxAmount) * 100) / 100;
                     },
 
                     get totalPacks() {
@@ -957,7 +1000,7 @@
 
                     get draft() {
                         return JSON.stringify({
-                            companyId: this.companyId, invoiceNo: this.invoiceNo, notes: this.notes, paid: this.paid, opening: this.opening, byOwner: this.byOwner,
+                            companyId: this.companyId, invoiceNo: this.invoiceNo, notes: this.notes, paid: this.paid, tax: this.tax, taxBy: this.taxBy, opening: this.opening, byOwner: this.byOwner,
                             lines: this.lines, removed: this.removed, mayBeSaved: this.mayBeSaved,
                         });
                     },
@@ -1132,6 +1175,8 @@
                         this.invoiceNo = draft.invoiceNo ?? '';
                         this.notes = draft.notes ?? '';
                         this.paid = draft.paid ?? '';
+                        this.tax = draft.tax ?? '';
+                        this.taxBy = draft.taxBy === 'amount' ? 'amount' : 'percent';
                         this.opening = this.mayOpen && (draft.opening ?? @js($openingDefault));
                         this.byOwner = @js($ownerCanPay) && !! draft.byOwner;
                         // A copy of its own, so typing here never changes what was kept.
@@ -1189,7 +1234,7 @@
                         if (! this.bringBack()) {
                             // The bill's details typed before the company was chosen belong to it.
                             this.useDraft(from === ''
-                                ? { companyId: to, invoiceNo: this.invoiceNo, notes: this.notes, paid: this.paid, opening: this.opening, byOwner: this.byOwner }
+                                ? { companyId: to, invoiceNo: this.invoiceNo, notes: this.notes, paid: this.paid, tax: this.tax, taxBy: this.taxBy, opening: this.opening, byOwner: this.byOwner }
                                 : { companyId: to });
                             if (from === '') this.keepDraft();
                         }
@@ -1421,6 +1466,7 @@
                             found.push(this.missingSellPrice + ' ' + (this.missingSellPrice === 1 ? 'item needs' : 'items need') + ' an MRP.');
                         }
 
+                        if (this.taxProblem) found.push(this.taxProblem);
                         this.lines.forEach(line => { const p = this.lineProblem(line); if (p) found.push(p); });
                         // One line for all of them: the rows themselves are
                         // marked in red, so the names are not listed again here.

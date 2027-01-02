@@ -143,16 +143,24 @@
                                         {{ $percent === null || (float) $percent == 0.0 ? '—' : rtrim(rtrim((string) $percent, '0'), '.').'%' }}
                                     </td>
                                     <td class="whitespace-nowrap px-3 py-2 text-right font-mono font-semibold tabular-nums text-gray-900 sm:pr-6">
-                                        {{ $item ? $item->amount($order->discount_percent)->format() : '—' }}
+                                        {{ $item ? $item->beforeTax($order->discount_percent)->format() : '—' }}
                                     </td>
                                 </tr>
                             @endforeach
                         </tbody>
+                        @php($tax = $order->taxTotal())
+                        @php($totals = $tax->isZero() ? ['Items total' => $order->receivedTotal()] : [
+                            'Items total' => $order->receivedTotal()->minus($tax),
+                            'Tax'.($order->tax_percent !== null ? ' ('.$order->taxPercentLabel().')' : '') => $tax,
+                            'Bill total' => $order->receivedTotal(),
+                        ])
                         <tfoot class="bg-gray-50">
-                            <tr>
-                                <td colspan="{{ count($heads) - 1 }}" class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-gray-500">Items total</td>
-                                <td class="px-3 py-2 text-right font-mono font-semibold tabular-nums text-gray-900 sm:pr-6">{{ $order->receivedTotal()->format() }}</td>
-                            </tr>
+                            @foreach ($totals as $name => $figure)
+                                <tr>
+                                    <td colspan="{{ count($heads) - 1 }}" class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-gray-500">{{ $name }}</td>
+                                    <td class="px-3 py-2 text-right font-mono font-semibold tabular-nums text-gray-900 sm:pr-6">{{ $figure->format() }}</td>
+                                </tr>
+                            @endforeach
                         </tfoot>
                     </table>
                 </div>

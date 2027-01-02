@@ -105,12 +105,16 @@ class LedgerPoster
             $date = $this->firstOpenDay($business);
         }
 
-        $mirrored = array_map(
-            fn (LedgerEntry $line) => $line->isDebit()
-                ? PostingLine::credit($line->account->code, $line->debit, $line->memo)
-                : PostingLine::debit($line->account->code, $line->credit, $line->memo),
-            $original->lines()->with('account')->get()->all()
-        );
+        $lines = $original->lines()->with('account')->get();
+        $codes = $lines->map(fn (LedgerEntry $line) => $line->account->code)->all();
+
+        $mirrored = $lines->map(function (LedgerEntry $line) use ($business, $codes) {
+            $code = $this->reversalCode($business, $line->account, $codes);
+
+            return $line->isDebit()
+                ? PostingLine::credit($code, $line->debit, $line->memo)
+                : PostingLine::debit($code, $line->credit, $line->memo);
+        })->all();
 
         return DB::transaction(function () use ($original, $mirrored, $business, $date, $reason, $by) {
             $reversal = $this->post(new PostingSpec(
@@ -136,6 +140,33 @@ class LedgerPoster
 
             return $reversal;
         });
+    }
+
+    /**
+     * Where the mirror of a line goes: its own account, unless that account
+     * has been given sub-accounts since.
+     *
+     * Adding the first customer (or company, or expense head) moves what the
+     * control account held to its "Unallocated" ledger and closes it. What was
+     * posted to it earlier that day is part of what moved, so that is where it
+     * is taken back from. Without this, no bill could be saved for the rest of
+     * the day: each one rewrites the day, and the rewrite was refused.
+     *
+     * @param  list<string>  $codes  every account the original posted to
+     */
+    private function reversalCode(Business $business, Account $account, array $codes): string
+    {
+        $unallocated = $account->code.'-000';
+
+        // The move itself names both accounts, and is not to be undone.
+        if ($account->is_postable || in_array($unallocated, $codes, true)) {
+            return $account->code;
+        }
+
+        return Account::query()->forBusiness($business)
+            ->where('code', $unallocated)
+            ->where('is_postable', true)
+            ->value('code') ?? $account->code;
     }
 
     /**

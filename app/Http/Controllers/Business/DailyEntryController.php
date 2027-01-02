@@ -213,15 +213,20 @@ class DailyEntryController extends Controller
             // window need. Not computed for someone who cannot see closings.
             'close' => $seesClosing ? [
                 'closing' => $closing,
-                'figures' => $calculator->compute($business, $day),
+                'figures' => $figures = $calculator->compute($business, $day),
+                'drawer' => $calculator->drawer($business, $day, $figures),
                 // Where the business stood the night before, for the change
                 // on the Net position card.
                 'openingNetPosition' => $balances->position($business, $day->copy()->subDay())->netPosition(),
                 'openingCashCorrection' => $calculator->openingCashCorrection($business, $day),
                 // The month so far, from the 1st up to and including this day.
                 'month' => $calculator->profitBetween($business, $day->copy()->startOfMonth(), $day),
+                'today' => $calculator->profitBetween($business, $day, $day),
+                'buying' => [
+                    'today' => $calculator->buyingBetween($business, $day, $day),
+                    'month' => $calculator->buyingBetween($business, $day->copy()->startOfMonth(), $day),
+                ],
                 'checks' => $guard->checks($business, $day, $closing),
-                'canClose' => $guard->canClose($business, $day, $closing),
                 'history' => $history->forClosingDay($business, $day),
                 // Shut days still to be closed, for someone who may close them.
                 'holidays' => $request->user()->can('finalize', [DailyClosing::class, $business]) ? $holidays->available($business) : null,

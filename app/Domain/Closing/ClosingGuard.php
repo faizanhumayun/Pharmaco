@@ -142,6 +142,7 @@ class ClosingGuard
         $checks[] = [
             'blocking' => true,
             'ok' => $counted,
+            'count' => true,
             'label' => 'Cash reconciled',
             'detail' => $counted
                 ? 'Physical cash counted and compared to the ledger.'
@@ -156,6 +157,7 @@ class ClosingGuard
         $checks[] = [
             'blocking' => true,
             'ok' => $varianceExplained,
+            'count' => true,
             'label' => 'Cash variance explained',
             'detail' => $varianceExplained
                 ? 'No unexplained difference.'

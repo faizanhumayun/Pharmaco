@@ -16,7 +16,7 @@
         @else
             <x-panel>
                 <div class="max-w-xl p-4 sm:p-6">
-                    @include('business.daily.partials.count-drawer', ['heading' => 'Today\'s cash', 'showsOwnerCash' => false])
+                    @include('business.daily.partials.count-drawer', ['heading' => 'Today\'s cash'])
                 </div>
             </x-panel>
         @endif

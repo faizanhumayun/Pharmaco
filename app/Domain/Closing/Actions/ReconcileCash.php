@@ -3,6 +3,7 @@
 namespace App\Domain\Closing\Actions;
 
 use App\Domain\Closing\DailyClosingCalculator;
+use App\Domain\Ledger\ChartOfAccounts;
 use App\Domain\Ledger\LedgerPoster;
 use App\Domain\Ledger\PostingLine;
 use App\Domain\Ledger\PostingSpec;
@@ -29,6 +30,7 @@ class ReconcileCash
     public function __construct(
         private readonly DailyClosingCalculator $calculator,
         private readonly LedgerPoster $poster,
+        private readonly ChartOfAccounts $chart,
     ) {}
 
     public function handle(
@@ -81,7 +83,8 @@ class ReconcileCash
                     type: TransactionType::Adjustment,
                     lines: $variance->isNegative()
                         ? [
-                            PostingLine::debit(AccountCode::OperatingExpenses, $variance->absolute(), 'Cash short'),
+                            // Under "Unallocated" once the business has expense heads of its own.
+                            PostingLine::debit($this->chart->postingCodeFor($business, AccountCode::OperatingExpenses), $variance->absolute(), 'Cash short'),
                             PostingLine::credit(AccountCode::Cash, $variance->absolute()),
                         ]
                         : [

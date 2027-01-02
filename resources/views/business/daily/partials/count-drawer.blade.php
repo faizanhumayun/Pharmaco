@@ -1,16 +1,14 @@
 {{--
     Counting the drawer: what should be in it, what was counted, and why they
-    differ. In the Close day window, and on the cashier's own page.
+    differ. On the cashier's own page; the Close day window has its own.
 
-    Needs: $business, $day, $figures, $closing, $carried, $drawerCash,
-    $drawerCounted, $rs, $heading, and $showsOwnerCash — whether to show what
-    the owner holds from earlier days, which a cashier is not told.
+    Needs: $business, $day, $figures, $closing, $drawerCash, $drawerCounted,
+    $rs, $heading.
 --}}
 <form method="POST" action="{{ route('businesses.closing.reconcile', [$business, $day->toDateString()]) }}"
       class="space-y-3"
       x-data="{
           expected: {{ $drawerCash->toDecimal() }},
-          carried: {{ $showsOwnerCash ? $carried->toDecimal() : 0 }},
           counted: @js(old('counted_cash', $drawerCounted?->toDecimal() ?? '')),
           n(v) { const p = parseFloat(String(v ?? '').replace(/,/g, '')); return isNaN(p) ? null : p; },
           get diff() { const c = this.n(this.counted); return c === null ? null : Math.round((c - this.expected) * 100) / 100; },
@@ -27,7 +25,6 @@
         <p class="mt-1 text-xs text-gray-500">
             Today's cash only: received {{ $rs($figures['cash_sales']->plus($figures['collections'])) }},
             paid out {{ $rs($figures['purchases_paid']->plus($figures['company_payments'])->plus($figures['expenses'])) }}.
-            @if ($showsOwnerCash) Each line is under "Cash in the drawer today" in Business standing. @endif
         </p>
     </div>
 
@@ -58,17 +55,6 @@
             <span x-show="diff > 0" class="font-medium text-amber-700">▲ Over by Rs. <span x-text="fmt(diff)"></span>. More cash than expected.</span>
         </p>
     </div>
-
-    @if ($showsOwnerCash)
-    {{-- Where the owner stands once the drawer goes home. --}}
-    <div class="flex items-baseline justify-between gap-3 rounded-md border border-line px-4 py-2 text-sm">
-        <span class="text-gray-600">Cash the owner should have after today
-            <span class="block text-xs text-gray-500">Earlier days {{ $rs($carried) }} + the drawer</span>
-        </span>
-        <span class="font-mono font-semibold tabular-nums text-gray-900"
-              x-text="'Rs. ' + (n(counted) === null ? fmt(expected + carried) : (n(counted) + carried < 0 ? '−' : '') + fmt(n(counted) + carried))">Rs. {{ $rs($figures['closing_cash']) }}</span>
-    </div>
-    @endif
 
     @if ($drawerCounted !== null)
         <div class="rounded-md {{ $closing->hasCashVariance() ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900' }} px-3 py-2 text-sm">

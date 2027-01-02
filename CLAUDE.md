@@ -371,6 +371,11 @@ Closing a day lives there too: the Business standing section and the Close day
 window (count, then close). `daily` is the one list of days, closed or not;
 `closing` and `closing/day/{date}` only redirect to it.
 
+The Close day window counts and closes in one step (`CloseDay`, both or
+neither); a count saved earlier and still true is not taken again, so its
+explained difference stays. A cash figure for the business as a whole is called
+the business wallet there: cash from earlier days plus the day's count.
+
 Accounts are named by `AccountCode`, never by id or name: ids differ per business
 and names are editable. The poster refuses anything that does not balance, posts
 into a closed period, names a non-postable account, or omits a reason on an

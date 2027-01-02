@@ -120,6 +120,52 @@ class DailyClosingCalculator
     }
 
     /**
+     * What was bought over a run of days and what the business paid suppliers,
+     * on new bills and old. Opening stock is not buying, and what the owner
+     * paid themselves is said on its own: no cash of the business's moved.
+     *
+     * @return array{purchases: Money, paid: Money, by_owner: Money}
+     */
+    public function buyingBetween(Business $business, Carbon $from, Carbon $to): array
+    {
+        return [
+            'purchases' => $this->movementByType($business, $from, [
+                TransactionType::PurchaseCredit, TransactionType::PurchaseCash, TransactionType::PurchaseByOwner,
+            ], $to),
+            'paid' => $this->movementByType($business, $from, [
+                TransactionType::PurchaseCash, TransactionType::CompanyPayment,
+            ], $to),
+            'by_owner' => $this->movementByType($business, $from, [TransactionType::PurchaseByOwner], $to),
+        ];
+    }
+
+    /**
+     * The day's own cash, as the Close day window adds it up. `other` is
+     * whatever moved cash that is none of these — a difference recorded at an
+     * earlier count, a correction — so the lines always reach the total.
+     *
+     * @param  array<string, Money>  $figures  from compute()
+     * @return array{received: Money, paid: Money, owner: Money, other: Money, total: Money}
+     */
+    public function drawer(Business $business, Carbon $date, array $figures): array
+    {
+        $total = $figures['closing_cash']->minus($this->carriedCash($business, $date));
+        $received = $figures['cash_sales']->plus($figures['collections']);
+        // Expenses paid out, not the expense account: cash found short is in that too.
+        $paid = $figures['purchases_paid']->plus($figures['company_payments'])
+            ->plus($this->movementByType($business, $date, [TransactionType::Expense]));
+        $owner = $figures['owner_drawing'];
+
+        return [
+            'received' => $received,
+            'paid' => $paid,
+            'owner' => $owner,
+            'other' => $total->minus($received)->plus($paid)->plus($owner),
+            'total' => $total,
+        ];
+    }
+
+    /**
      * Cash the owner already had before the day's own trading: the cash at
      * the start of the day and any correction to the opening balance made on
      * it. Everything else that moved cash on the day went through the drawer.
@@ -157,7 +203,7 @@ class DailyClosingCalculator
     }
 
     /**
-     * The day's net flow of these kinds of transaction.
+     * The net flow of these kinds of transaction on a day, or up to a later one.
      *
      * A reversal cancels its original, so it comes off here too. Amending an
      * open day reverses and reposts on the same date, which nets back to the
@@ -168,13 +214,13 @@ class DailyClosingCalculator
      *
      * @param  array<int, TransactionType>  $types
      */
-    private function movementByType(Business $business, Carbon $date, array $types): Money
+    private function movementByType(Business $business, Carbon $date, array $types, ?Carbon $to = null): Money
     {
         $values = array_column($types, 'value');
 
         $onDay = fn () => DB::table('transactions')
             ->where('transactions.business_id', $business->id)
-            ->whereDate('transactions.business_date', $date->toDateString())
+            ->whereBetween('transactions.business_date', [$date->toDateString(), ($to ?? $date)->toDateString()])
             ->where('transactions.status', '!=', 'draft');
 
         $posted = $onDay()->whereIn('transactions.type', $values)->sum('transactions.amount');

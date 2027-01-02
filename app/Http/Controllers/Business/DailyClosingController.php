@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Business;
 
+use App\Domain\Closing\Actions\CloseDay;
 use App\Domain\Closing\Actions\FinalizeDailyClosing;
 use App\Domain\Closing\Actions\MarkHolidays;
 use App\Domain\Closing\Actions\ReconcileCash;
@@ -10,6 +11,7 @@ use App\Domain\Closing\ClosingGuard;
 use App\Domain\Closing\DailyClosingCalculator;
 use App\Exceptions\LedgerException;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Business\CloseDayRequest;
 use App\Models\Business;
 use App\Models\DailyClosing;
 use App\Support\Money;
@@ -108,15 +110,20 @@ class DailyClosingController extends Controller
         }
 
         // Back to the day, with the Close day window open again.
-        return back()->with('status', 'Cash count saved.')->with('closeDay', true);
+        return back()->with('status', 'Cash count saved.')->with('closeDay', 'count');
     }
 
-    public function finalize(Request $request, Business $business, string $date, FinalizeDailyClosing $action): RedirectResponse
+    /** The count comes with it from the Close day window; without one, the count saved before stands. */
+    public function finalize(CloseDayRequest $request, Business $business, string $date, CloseDay $closeDay, FinalizeDailyClosing $finalize): RedirectResponse
     {
         $this->authorize('finalize', [DailyClosing::class, $business]);
 
         try {
-            $action->handle($business, Carbon::parse($date), $request->user());
+            $counted = $request->counted();
+
+            $counted === null
+                ? $finalize->handle($business, Carbon::parse($date), $request->user())
+                : $closeDay->handle($business, Carbon::parse($date), $counted, $request->validated('variance_reason'), $request->user());
         } catch (LedgerException $e) {
             throw ValidationException::withMessages(['status' => $e->getMessage()]);
         }
@@ -142,7 +149,8 @@ class DailyClosingController extends Controller
             throw ValidationException::withMessages(['to' => $e->getMessage()]);
         }
 
-        return back()->with('status', $days === 1 ? 'Marked as a holiday.' : "{$days} days marked as holidays.");
+        // On to the day that was waiting for these, in the same window.
+        return back()->with('status', $days === 1 ? 'Marked as a holiday.' : "{$days} days marked as holidays.")->with('closeDay', 'next');
     }
 
     public function reopen(Request $request, Business $business, string $date, ReopenDailyClosing $action): RedirectResponse

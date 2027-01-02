@@ -59,11 +59,7 @@
                                        class="font-medium text-gray-900 hover:text-emerald-700">{{ $business->name }}</a>
                                     <div class="text-xs text-gray-500">{{ $business->business_type->label() }} · {{ $business->currency }}</div>
                                     {{-- Lives on a shop's own computer; this is its read-only copy. --}}
-                                    {{-- TESTING: switched off while the product is being built. The
-                                         "Runs in the shop · read-only copy" badge, the maintenance
-                                         switch and "Cancel maintenance and reopen the shop" are hidden.
-                                         To bring them back, change `false &&` below back to nothing. --}}
-                                    @if (false && $business->isShopCopy())
+                                    @if ($business->isShopCopy())
                                         @php($shop = $business->shopMirror)
                                         @php($entry = $shop?->entry ?? 'shop')
                                         @if ($entry === 'office')
